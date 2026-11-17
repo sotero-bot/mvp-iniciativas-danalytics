@@ -166,7 +166,7 @@
     "global_hint": "Respuestas del diagnóstico de inicio de TODOS los estudiantes, de todos los programas y empresas (puedes filtrar abajo). Para ver solo un programa, entra a ese programa y usa \"Diagnóstico del programa\".",
     "global_scope_badge": "Alcance: todas las empresas y programas",
     "diagnostico_programa_title": "Diagnóstico del programa",
-    "diagnostico_programa_desc": "Incluye solo a los participantes matriculados en este programa: comparativo de sus respuestas iniciales vs. finales. Para ver las respuestas de todos los estudiantes de todos los programas, usa el diagnóstico global.",
+    "diagnostico_programa_desc": "Incluye solo las respuestas a la encuesta de inicio y al diagnóstico final de este programa: comparativo inicial vs. final. Para ver las respuestas de todos los estudiantes de todos los programas, usa el diagnóstico global.",
     "diagnostico_programa_scope_badge": "Alcance: solo este programa",
     "ver_global_link": "Ver diagnóstico de inicio global →",
     "por_pregunta": "Por pregunta",

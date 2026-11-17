@@ -26,15 +26,13 @@ export interface PendientesAgrupados {
   generales: Pendiente[];
 }
 
-const HOME = '/inicio';
-
 // Destino de cada pendiente según su tipo. Cada uno enlaza a su acción real
 // (el formulario concreto, la confirmación del programa, el reto del grupo),
 // no a un listado genérico.
 export function pendienteTo(p: Pendiente): string {
   switch (p.tipo) {
+    // La encuesta de inicio también es del programa: al terminar vuelve a su vista.
     case 'encuesta_inicio':
-      return `/estudiante/formularios/${p.plantillaId}?from=${encodeURIComponent(HOME)}`;
     case 'formulario': {
       const from = `/estudiante/programas/${p.programaId}/sesiones`;
       return `/estudiante/formularios/${p.plantillaId}?from=${encodeURIComponent(from)}`;

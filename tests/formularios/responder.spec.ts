@@ -216,8 +216,8 @@ describe('EstudianteFormulariosController.submit (RF-29)', () => {
 });
 
 describe('EstudianteFormulariosController — acceso (§0.1)', () => {
-  it('diagnóstico de inicio global (sin programaId) SÍ es respondible sin matrícula', async () => {
-    const { controller, prisma, scope } = buildController({
+  it('encuesta de inicio GLOBAL (catálogo, sin programaId) ya no es respondible → PLANTILLA_NOT_FOUND', async () => {
+    const { controller, prisma } = buildController({
       prisma: {
         plantillaFormulario: {
           findUnique: vi.fn().mockResolvedValue({ ...PLANTILLA, programaId: null }),
@@ -225,10 +225,18 @@ describe('EstudianteFormulariosController — acceso (§0.1)', () => {
         },
       },
     });
+    await expect(controller.saveDraft('pl1', { datos: {} }, ACTOR)).rejects.toMatchObject({
+      code: 'PLANTILLA_NOT_FOUND',
+    });
+    expect(prisma.respuestaFormulario.create).not.toHaveBeenCalled();
+  });
+
+  it('encuesta de inicio DEL PROGRAMA: exige matrícula y guarda la respuesta con su programaId', async () => {
+    const { controller, prisma, scope } = buildController();
     await controller.saveDraft('pl1', { datos: {} }, ACTOR);
-    expect(scope.assertProgramaAccessible).not.toHaveBeenCalled();
+    expect(scope.assertProgramaAccessible).toHaveBeenCalledWith(prisma, ACTOR, 'prog1');
     expect(prisma.respuestaFormulario.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ programaId: null }) }),
+      expect.objectContaining({ data: expect.objectContaining({ programaId: 'prog1' }) }),
     );
   });
 

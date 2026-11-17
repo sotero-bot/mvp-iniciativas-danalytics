@@ -38,7 +38,7 @@ export function EstudiantePendientesPage() {
   const etiqueta = (p: Pendiente): string => {
     switch (p.tipo) {
       case 'encuesta_inicio':
-        return t('estudiante:home.pendiente_encuesta');
+        return t('estudiante:home.pendiente_encuesta', { programa: p.programaNombre });
       case 'matricula':
         return t('estudiante:home.pendiente_matricula', { programa: p.programaNombre });
       case 'entregable':

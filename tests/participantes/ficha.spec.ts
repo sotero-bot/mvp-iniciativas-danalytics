@@ -73,8 +73,17 @@ function buildService(overrides: { asistencia?: any; plantillas?: any[] } = {}) 
           },
           {
             id: 'pl-snapshot',
-            nombre: 'Snapshot diagnóstico inicial',
+            nombre: 'Encuesta de inicio del programa',
             programaId: PROGRAMA_ID,
+            tipoFormulario: 'diagnostico_inicial',
+            sesiones: [],
+            respuestas: [],
+          },
+          {
+            // Global del catálogo: ya no se responde; no debe aparecer en la ficha.
+            id: 'pl-global',
+            nombre: 'Encuesta de inicio global',
+            programaId: null,
             tipoFormulario: 'diagnostico_inicial',
             sesiones: [],
             respuestas: [],
@@ -143,15 +152,15 @@ describe('Ficha del estudiante — recorte (RN-06 / RN-07 / RNF-04)', () => {
     }
   });
 
-  it('3. los formularios de ambas fichas no incluyen feedback (RN-06) ni el snapshot inicial', async () => {
+  it('3. las fichas incluyen la encuesta de inicio DEL PROGRAMA, sin feedback (RN-06) ni la global', async () => {
     for (const verEntregable of [true, false]) {
       const { service } = buildService();
       const ficha = await service.build(PROGRAMA_ID, USUARIO_ID, { verEntregable });
       const json = JSON.stringify(ficha);
       expect(json).not.toContain('feedback');
       expect(json).not.toContain('Feedback de la sesión');
-      expect(json).not.toContain('Snapshot diagnóstico inicial');
-      expect(ficha.formularios.map((f) => f.plantillaId)).toEqual(['pl-final']);
+      expect(json).not.toContain('Encuesta de inicio global');
+      expect(ficha.formularios.map((f) => f.plantillaId).sort()).toEqual(['pl-final', 'pl-snapshot']);
     }
   });
 });

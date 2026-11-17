@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Modal, Field, InfoTooltip } from '../../components/ui';
 import type { EstadoPrograma, EmpresaLite, FacilitadorLite, Programa, PlantillaGlobalLite, FormState } from './programas.types';
 import { TIPOS_SNAPSHOT } from './programas.types';
+import { MODELOS_IA } from '../../shared/modelosIa';
 
 // ─────────────────────────────────────────────────────────────
 // Modal de creación/edición
@@ -24,6 +25,11 @@ export function ProgramaFormModal({
 }: ProgramaFormModalProps) {
   const { t } = useTranslation(['admin', 'common', 'programa', 'formularios']);
   const [langTab, setLangTab] = useState<'es' | 'pt'>('es');
+  // El error de "sin modelos" se muestra solo tras intentar guardar.
+  const [intentoGuardar, setIntentoGuardar] = useState(false);
+  const errorModelos = intentoGuardar && form.modelosIa.length === 0
+    ? t('admin:programas.fields.modelos_ia_requerido')
+    : undefined;
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
     padding: '6px 12px',
@@ -40,7 +46,10 @@ export function ProgramaFormModal({
       title={editing ? t('admin:programas.modal.title_edit') : t('admin:programas.modal.title_create')}
       maxWidth={620}
     >
-        <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form
+          onSubmit={e => { setIntentoGuardar(true); onSubmit(e); }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" onClick={() => setLangTab('es')} className="btn-link" style={tabStyle(langTab === 'es')}>
               🇪🇸 {t('admin:programas.lang.es')}
@@ -133,6 +142,33 @@ export function ProgramaFormModal({
             </Field>
           </div>
 
+          {/* Modelos de IA del programa: obligatorio (mínimo 1). Sustituyen "Gemini"
+              en los enunciados de la encuesta de inicio. */}
+          <Field
+            label={t('admin:programas.fields.modelos_ia')}
+            hint={t('admin:programas.fields.modelos_ia_hint')}
+            error={errorModelos}
+            required
+          >
+            <div role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1) var(--space-4)' }}>
+              {MODELOS_IA.map(m => (
+                <label key={m.valor} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.modelosIa.includes(m.valor)}
+                    onChange={e => setForm(f => ({
+                      ...f,
+                      modelosIa: e.target.checked
+                        ? [...f.modelosIa, m.valor]
+                        : f.modelosIa.filter(v => v !== m.valor),
+                    }))}
+                  />
+                  {m.etiqueta}
+                </label>
+              ))}
+            </div>
+          </Field>
+
           <div className="form-grid form-grid-3">
             <Field label={t('admin:programas.fields.estado')}>
               <select className="input" value={form.estado} onChange={e => setForm(f => ({ ...f, estado: e.target.value as EstadoPrograma }))}>
@@ -210,7 +246,10 @@ export function ProgramaFormModal({
                         value={form.plantillaSeleccion[tipo] ?? ''}
                         onChange={e => setForm(f => ({ ...f, plantillaSeleccion: { ...f.plantillaSeleccion, [tipo]: e.target.value } }))}
                       >
-                        <option value="">{t('admin:programas.plantillas.ninguna')}</option>
+                        {/* La encuesta de inicio es obligatoria en todo programa: sin "Ninguna". */}
+                        {tipo !== 'diagnostico_inicial' && (
+                          <option value="">{t('admin:programas.plantillas.ninguna')}</option>
+                        )}
                         {opciones.map(o => (
                           <option key={o.id} value={o.id}>
                             {o.nombre} · v{o.version}{o.activa ? '' : ` (${t('admin:programas.plantillas.inactiva')})`}

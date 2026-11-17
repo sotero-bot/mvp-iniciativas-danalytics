@@ -10,6 +10,7 @@ import {
   DimensionesPorCategoria,
 } from './agregados';
 import { ScoresPorDimension } from './scoring';
+import { remapearDatos, unificarCampos } from './unificar-campos';
 
 export interface DiagnosticoAgregado {
   totalRespuestas: number;
@@ -131,25 +132,13 @@ export class ResultadosService {
     });
   }
 
-  // diagnostico_inicial es GLOBAL (RF-28): el estudiante lo responde una sola
-  // vez sin importar el programa, y la respuesta queda con programaId=null
-  // (ver TIPOS_GLOBALES_DIRECTOS en estudiante-formularios.controller.ts). Para
-  // el detalle/agregado por-programa no se puede filtrar por
-  // RespuestaFormulario.programaId (siempre null); hay que ubicar la respuesta
-  // por matrícula activa del estudiante en ese programa, igual que
-  // diagnosticoInicialGlobal.
+  // Inicial y final son snapshots DEL PROGRAMA: ambos se filtran por la respuesta de
+  // ese programa (RespuestaFormulario.programaId).
   private whereRespuestasDeTipo(
     programaId: string,
     tipo: TipoFormulario,
     usuarioWhere?: Prisma.UsuarioWhereInput,
   ): Prisma.RespuestaFormularioWhereInput {
-    if (tipo === 'diagnostico_inicial') {
-      return {
-        estado: 'submitted',
-        plantilla: { tipoFormulario: tipo, programaId: null },
-        usuarioRespondiente: { participaciones: { some: { programaId, activo: true } }, ...usuarioWhere },
-      };
-    }
     return {
       programaId,
       estado: 'submitted',
@@ -217,28 +206,20 @@ export class ResultadosService {
     };
   }
 
-  // Diagnóstico de inicio GLOBAL (plantilla programaId=null, RF-28): NO está atado
-  // a un programa. Agrega TODAS las respuestas enviadas de estudiantes de la
-  // plataforma, no las de un programa concreto (por eso `programaId: null`).
-  // Reservado a danalytics_admin (RN-07): además de scores por dimensión, devuelve
-  // el desglose por pregunta (conteo por opción, promedios, textos) y las respuestas
-  // individuales completas (con `datos` crudos) para el detalle y el Excel.
+  // Diagnóstico de inicio de TODA la plataforma: agrega las respuestas a la encuesta de
+  // inicio de todos los programas (cada programa tiene su snapshot). Reservado a
+  // danalytics_admin (RN-07): además de scores por dimensión, devuelve el desglose por
+  // pregunta (conteo por opción, promedios, textos) y las respuestas individuales
+  // completas (con `datos` crudos) para el detalle y el Excel.
   async diagnosticoInicialGlobal(
     filtros?: { empresaId?: string; programaId?: string },
   ): Promise<DiagnosticoInicialGlobal> {
-    // La respuesta global no tiene programa propio (programaId=null); el filtro por
-    // empresa/programa se resuelve por la MATRÍCULA activa del estudiante que respondió.
     const where: Prisma.RespuestaFormularioWhereInput = {
-      programaId: null,
+      programaId: filtros?.programaId ? filtros.programaId : { not: null },
       estado: 'submitted',
-      plantilla: { is: { programaId: null, tipoFormulario: 'diagnostico_inicial' } },
+      plantilla: { is: { tipoFormulario: 'diagnostico_inicial' } },
     };
-    if (filtros?.empresaId || filtros?.programaId) {
-      const participacion: Prisma.ParticipanteProgramaWhereInput = { activo: true };
-      if (filtros.programaId) participacion.programaId = filtros.programaId;
-      if (filtros.empresaId) participacion.programa = { empresaId: filtros.empresaId };
-      where.usuarioRespondiente = { is: { participaciones: { some: participacion } } };
-    }
+    if (filtros?.empresaId) where.programa = { is: { empresaId: filtros.empresaId } };
 
     const respuestas = await this.prisma.respuestaFormulario.findMany({
       where,
@@ -255,7 +236,7 @@ export class ResultadosService {
     // Solo los campos de las plantillas efectivamente respondidas (evita mostrar
     // preguntas de versiones sin respuestas).
     const plantillaIds = [...new Set(respuestas.map(r => r.plantillaId))];
-    const campos = plantillaIds.length
+    const camposTodos = plantillaIds.length
       ? await this.prisma.campoFormulario.findMany({
           where: { plantillaId: { in: plantillaIds } },
           select: {
@@ -270,8 +251,16 @@ export class ResultadosService {
         })
       : [];
 
+    // Cada programa tiene su copia de la encuesta (ids de campo propios): se unifican por
+    // contenido para que cada pregunta salga una sola vez, y los `datos` de cada respuesta
+    // se reescriben a los ids canónicos.
+    const { canonicos: campos, idCanonico } = unificarCampos(camposTodos);
+    const datosCanonicos = respuestas.map(
+      r => remapearDatos((r.datosRespuestaJson ?? {}) as Record<string, unknown>, idCanonico).datos,
+    );
+
     const camposTop = campos.filter(c => !c.campoPadreId);
-    const datosList = respuestas.map(r => (r.datosRespuestaJson ?? {}) as Record<string, unknown>);
+    const datosList = datosCanonicos;
 
     return {
       totalRespuestas: respuestas.length,
@@ -288,11 +277,12 @@ export class ResultadosService {
         configJson: c.configJson,
       })),
       individuales: respuestas
-        .filter(r => r.usuarioRespondiente)
-        .map(r => ({
+        .map((r, i) => ({ r, datos: datosCanonicos[i] }))
+        .filter(({ r }) => r.usuarioRespondiente)
+        .map(({ r, datos }) => ({
           usuario: r.usuarioRespondiente!,
           scores: (r.scoresPorDimensionJson ?? null) as unknown as ScoresPorDimension | null,
-          datos: (r.datosRespuestaJson ?? {}) as Record<string, unknown>,
+          datos,
           enviadoEn: r.enviadoEn,
         })),
     };

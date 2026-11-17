@@ -226,14 +226,12 @@ describe('ResultadosService con filtro de usuario', () => {
     expect(final.usuarioRespondiente).toEqual(f);
   });
 
-  it('diagnóstico inicial con filtro: conserva la matrícula activa Y añade el área', async () => {
+  it('diagnóstico inicial con filtro: es del programa (programaId) Y añade el área', async () => {
     const { svc, prisma } = buildSvc();
     await svc.diagnosticoAgregado('p1', f);
     const wheres = prisma.respuestaFormulario.findMany.mock.calls.map(c => c[0].where);
     const inicial = wheres.find((w: any) => w.plantilla.tipoFormulario === 'diagnostico_inicial');
-    expect(inicial.usuarioRespondiente).toEqual({
-      participaciones: { some: { programaId: 'p1', activo: true } },
-      areaId: 'a1',
-    });
+    expect(inicial.programaId).toBe('p1');
+    expect(inicial.usuarioRespondiente).toEqual(f);
   });
 });

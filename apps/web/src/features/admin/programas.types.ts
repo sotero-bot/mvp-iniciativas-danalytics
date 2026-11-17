@@ -17,6 +17,7 @@ export interface Programa {
   fechaFin: string | null;
   activo: boolean;
   bitacoraHabilitadaEn: string | null; // O-01
+  modelosIa: string[]; // catálogo MODELOS_IA; sustituyen "Gemini" en la encuesta de inicio
   createdAt: string;
   updatedAt: string;
   empresa: { id: string; nombre: string } | null;
@@ -53,6 +54,7 @@ export interface FormState {
   presentacionDesdeSesion: string; // RF-32 ('' = sin gate de sesión)
   fechaInicio: string;
   fechaFin: string;
+  modelosIa: string[]; // obligatorio, mínimo 1
   traduccionesPt: TraduccionCampos;
   // RF-46: plantilla global elegida por tipo (''=ninguna). Solo aplica al crear.
   plantillaSeleccion: Record<string, string>;

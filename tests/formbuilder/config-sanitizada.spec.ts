@@ -74,6 +74,8 @@ describe('GET /formularios/:id — respuesta del estudiante (RNF-04/RN-02)', () 
         ]),
       },
       respuestaFormulario: { findFirst: vi.fn().mockResolvedValue(null) },
+      // Encuesta de inicio del programa: se leen sus modelos de IA para el texto.
+      programa: { findUnique: vi.fn().mockResolvedValue({ modelosIa: ['gemini'] }) },
     };
     const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
     const translations = { applyOverlay: vi.fn().mockResolvedValue({}) };

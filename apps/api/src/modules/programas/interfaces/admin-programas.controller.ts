@@ -37,6 +37,7 @@ import {
 import { startOfNextDayInTimeZone, dayNumberInTimeZone } from '../../../shared/utils/timezone';
 import { SnapshotFormulariosService } from '../../formularios/application/snapshot-formularios.service';
 import { agruparAreas, claveArea, normalizarNombreArea } from '../../organization/application/areas';
+import { esModeloIaValido } from '../../../shared/catalogos/modelos-ia';
 
 const FACILITADOR_SLUG = 'facilitador';
 const ESTUDIANTE_SLUG = 'estudiante';
@@ -63,6 +64,8 @@ interface CreateProgramaDto {
   // programa (una por tipo, opcional). Si se omite, el snapshot copia todas las
   // globales activas (comportamiento por defecto).
   plantillaGlobalIds?: string[];
+  // Modelos de IA del programa (catálogo MODELOS_IA). Obligatorio, mínimo 1.
+  modelosIa: string[];
 }
 
 interface UpdateProgramaDto {
@@ -77,6 +80,7 @@ interface UpdateProgramaDto {
   totalSesionesEsperadas?: number | null; // RF-01
   presentacionDesdeSesion?: number | null; // RF-32
   activo?: boolean;
+  modelosIa?: string[]; // si viene, reemplaza la lista; mínimo 1
 }
 
 interface CreateSesionDto {
@@ -147,6 +151,7 @@ const PROGRAMA_SELECT = {
   fechaFin: true,
   activo: true,
   bitacoraHabilitadaEn: true, // O-01
+  modelosIa: true,
   createdAt: true,
   updatedAt: true,
   empresa: { select: { id: true, nombre: true } },
@@ -401,8 +406,24 @@ export class AdminProgramasController {
     }
   }
 
+  // Modelos de IA del programa: al menos uno, todos del catálogo, sin duplicados.
+  private normalizarModelosIa(modelosIa: unknown): string[] {
+    if (!Array.isArray(modelosIa)) throw new AppError('PROGRAMA_SIN_MODELOS_IA');
+    const valores = [...new Set(modelosIa.filter((m): m is string => typeof m === 'string' && m.trim() !== ''))];
+    if (valores.length === 0) throw new AppError('PROGRAMA_SIN_MODELOS_IA');
+    const invalidos = valores.filter(v => !esModeloIaValido(v));
+    if (invalidos.length > 0) {
+      throw new AppError('VALIDATION_ERROR', {
+        message: `Modelos de IA no válidos: ${invalidos.join(', ')}`,
+        details: { modelosInvalidos: invalidos },
+      });
+    }
+    return valores;
+  }
+
   @Post('programas')
   async createPrograma(@Body() body: CreateProgramaDto) {
+    const modelosIa = this.normalizarModelosIa(body.modelosIa);
     // C-01: N:M — valida cada facilitador (puede venir vacío; se asignan luego).
     const facilitadorIds = [...new Set(body.facilitadorIds ?? [])];
     for (const fid of facilitadorIds) await this.assertFacilitador(fid);
@@ -422,6 +443,7 @@ export class AdminProgramasController {
           fechaInicio: body.fechaInicio ? new Date(body.fechaInicio) : null,
           fechaFin: body.fechaFin ? new Date(body.fechaFin) : null,
           estado: body.estado ?? EstadoPrograma.borrador,
+          modelosIa,
           facilitadores: facilitadorIds.length
             ? { create: facilitadorIds.map((usuarioId) => ({ usuarioId })) }
             : undefined,
@@ -436,6 +458,8 @@ export class AdminProgramasController {
         // Se toma ya (aunque sea borrador) para fijar la versión elegida; la
         // activación posterior no la sobrescribe (ver updatePrograma).
         await this.snapshots.snapshotDesdeSeleccion(programa.id, seleccion);
+        // La encuesta de inicio es obligatoria: si la selección no la trae, va la vigente.
+        await this.snapshots.asegurarDiagnosticoInicial(programa.id);
       } else if (programa.estado === EstadoPrograma.activo) {
         // Sin selección: un programa creado DIRECTAMENTE en "activo" (seeds/alta
         // rápida) copia todas las globales activas.
@@ -456,6 +480,7 @@ export class AdminProgramasController {
   async updatePrograma(@Param('id') id: string, @Body() body: UpdateProgramaDto) {
     const existing = await this.prisma.programa.findUnique({ where: { id } });
     if (!existing) throw new AppError('PROGRAMA_NOT_FOUND');
+    const modelosIa = body.modelosIa !== undefined ? this.normalizarModelosIa(body.modelosIa) : undefined;
     let facilitadorIds: string[] | undefined;
     if (body.facilitadorIds !== undefined) {
       facilitadorIds = [...new Set(body.facilitadorIds)];
@@ -493,6 +518,7 @@ export class AdminProgramasController {
     if (body.fechaFin !== undefined) data.fechaFin = body.fechaFin ? new Date(body.fechaFin) : null;
     if (body.estado !== undefined) data.estado = body.estado;
     if (body.activo !== undefined) data.activo = body.activo;
+    if (modelosIa !== undefined) data.modelosIa = modelosIa;
     const actualizado = await this.prisma.programa.update({ where: { id }, data, select: PROGRAMA_SELECT });
 
     // RF-46/RN-10 (Fase 2): al pasar borrador→activo se toma el snapshot de los
@@ -502,6 +528,8 @@ export class AdminProgramasController {
     if (existing.estado === EstadoPrograma.borrador && body.estado === EstadoPrograma.activo) {
       const yaTieneSnapshot = await this.prisma.plantillaFormulario.count({ where: { programaId: id } });
       if (yaTieneSnapshot === 0) await this.snapshots.snapshotPrograma(id);
+      // La encuesta de inicio es obligatoria en todo programa activo.
+      await this.snapshots.asegurarDiagnosticoInicial(id);
     }
     return shapePrograma(actualizado);
   }

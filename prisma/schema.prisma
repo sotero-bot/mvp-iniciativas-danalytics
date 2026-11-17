@@ -342,6 +342,10 @@ model Programa {
   marcarSesionAutomatica Boolean         @default(false) // RF-10: marcar sesión completada al guardar asistencia
   presentacionDesdeSesion Int?           // RF-32: presentación final habilitada a partir de esta sesión
   bitacoraHabilitadaEn DateTime?         // O-01: gate de visibilidad de la bitácora; null = aún no habilitada por admin/facilitador
+  // Modelos de IA del programa (valores del catálogo MODELOS_IA). Sustituyen "Gemini" en
+  // los enunciados de la encuesta de inicio. Default ["gemini"]: los programas previos
+  // conservan el texto original al añadir la columna con `db push`.
+  modelosIa     String[]                 @default(["gemini"])
   fechaInicio   DateTime?
   fechaFin      DateTime?
   activo        Boolean                  @default(true)

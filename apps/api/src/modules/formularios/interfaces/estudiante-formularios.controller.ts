@@ -14,6 +14,8 @@ import {
 } from '../../../shared/i18n/translatable-locales';
 import { derivarConfigPublica } from '../application/form-config';
 import { calcularScoresPorDimension, CampoParaScoring } from '../application/scoring';
+import { formatearModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
+import { ESTADOS_CON_ENCUESTA_INICIO } from '../application/encuesta-inicio';
 
 // Fase 2: formularios individuales (usuarioRespondienteId). Los grupales
 // (bitacora / plantilla_proyecto) llegan con la Fase 3 vía recursos de grupo.
@@ -23,12 +25,10 @@ const TIPOS_INDIVIDUALES: TipoFormulario[] = [
   'feedback',
 ];
 
-// Plantillas GLOBALES (programaId=null) que cualquier estudiante puede ver y
-// responder SIEMPRE, sin depender de matrícula en un programa. El diagnóstico de
-// inicio es un baseline que todo estudiante responde una sola vez (unicidad por
-// plantilla+usuario vía índice resp_form_usuario). Su respuesta queda sin programa
-// (programaId=null) y por eso no contamina los agregados por-programa (RF-34/36).
-const TIPOS_GLOBALES_DIRECTOS: TipoFormulario[] = ['diagnostico_inicial'];
+// La encuesta de inicio (diagnostico_inicial) es POR PROGRAMA: el estudiante responde
+// el snapshot de cada programa en el que participa (su respuesta queda con ese
+// programaId). Las plantillas globales (programaId=null) son solo el catálogo del que
+// se copian los snapshots; ningún estudiante las responde directamente.
 
 interface DraftDto {
   datos: Record<string, unknown>;
@@ -64,16 +64,13 @@ export class EstudianteFormulariosController {
       where: {
         activa: true,
         tipoFormulario: { in: TIPOS_INDIVIDUALES },
+        // Snapshots de los programas del estudiante: los formularios, solo de programas
+        // activos; la encuesta de inicio, de todo programa que el estudiante ve.
         OR: [
-          // Globales de inicio: visibles para TODO estudiante, siempre.
-          { programaId: null, tipoFormulario: { in: TIPOS_GLOBALES_DIRECTOS } },
-          // Snapshots de un programa activo donde el estudiante está matriculado.
+          { programa: { is: { AND: [{ estado: 'activo' }, this.scope.programaScope(actor)] } } },
           {
-            programa: {
-              is: {
-                AND: [{ estado: 'activo' }, this.scope.programaScope(actor)],
-              },
-            },
+            tipoFormulario: 'diagnostico_inicial',
+            programa: { is: { AND: [{ estado: { in: ESTADOS_CON_ENCUESTA_INICIO } }, this.scope.programaScope(actor)] } },
           },
         ],
       },
@@ -140,6 +137,9 @@ export class EstudianteFormulariosController {
           ])
         : [{}, {}];
 
+    // Encuesta de inicio del programa: "Gemini" en los enunciados → modelos del programa.
+    const modelos = await this.modelosDeEncuestaInicio(plantilla, locale);
+
     const pt = plantillaOverlay[plantilla.id] ?? {};
     return {
       id: plantilla.id,
@@ -149,13 +149,16 @@ export class EstudianteFormulariosController {
       descripcion: pt.descripcion ?? plantilla.descripcion,
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
-        return {
-          ...campo,
-          etiqueta: ct.etiqueta ?? campo.etiqueta,
-          descripcion: ct.descripcion ?? campo.descripcion,
-          // RNF-04/RN-02: nunca configJson (contiene score); solo la config pública.
-          configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
-        };
+        return sustituirModelosEnCampo(
+          {
+            ...campo,
+            etiqueta: ct.etiqueta ?? campo.etiqueta,
+            descripcion: ct.descripcion ?? campo.descripcion,
+            // RNF-04/RN-02: nunca configJson (contiene score); solo la config pública.
+            configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
+          },
+          modelos,
+        );
       }),
       respuesta: respuesta
         ? { estado: respuesta.estado, datos: respuesta.datosRespuestaJson, enviadoEn: respuesta.enviadoEn }
@@ -196,7 +199,7 @@ export class EstudianteFormulariosController {
         data: {
           id: randomUUID(),
           plantillaId,
-          programaId: plantilla.programaId, // null en plantillas globales de inicio
+          programaId: plantilla.programaId,
           usuarioRespondienteId: actor.sub,
           datosRespuestaJson: datos,
           estado: 'draft',
@@ -270,7 +273,7 @@ export class EstudianteFormulariosController {
           data: {
             id: randomUUID(),
             plantillaId,
-            programaId: plantilla.programaId, // null en plantillas globales de inicio
+            programaId: plantilla.programaId,
             usuarioRespondienteId: actor.sub,
             ...data,
           },
@@ -287,6 +290,20 @@ export class EstudianteFormulariosController {
     return { ok: true, estado: 'submitted', enviadoEn: ahora };
   }
 
+  // Modelos de IA con los que se personaliza la encuesta de inicio: los del programa
+  // dueño del snapshot. null (texto intacto) para otros formularios o sin modelos.
+  private async modelosDeEncuestaInicio(
+    plantilla: { programaId: string | null; tipoFormulario: TipoFormulario },
+    locale: string | undefined,
+  ): Promise<string | null> {
+    if (plantilla.tipoFormulario !== 'diagnostico_inicial' || !plantilla.programaId) return null;
+    const programa = await this.prisma.programa.findUnique({
+      where: { id: plantilla.programaId },
+      select: { modelosIa: true },
+    });
+    return programa ? formatearModelos(programa.modelosIa, locale) : null;
+  }
+
   // El formulario debe ser un snapshot activo de tipo individual, de un programa
   // accesible para el actor (scoping §0.1 vía ActorScopeService).
   private async assertRespondible(plantillaId: string, actor: AuthUser) {
@@ -300,13 +317,13 @@ export class EstudianteFormulariosController {
     if (!TIPOS_INDIVIDUALES.includes(plantilla.tipoFormulario)) {
       throw new AppError('FORBIDDEN');
     }
-    if (plantilla.programaId) {
-      // Snapshot de programa: exige acceso por matrícula/scoping (§0.1).
-      await this.scope.assertProgramaAccessible(this.prisma, actor, plantilla.programaId);
-    } else if (!TIPOS_GLOBALES_DIRECTOS.includes(plantilla.tipoFormulario)) {
-      // Plantilla global que NO es de inicio: no es respondible directamente.
+    if (!plantilla.programaId) {
+      // Plantilla global (catálogo): no es respondible directamente; se responde su
+      // snapshot en cada programa (incluida la encuesta de inicio).
       throw new AppError('PLANTILLA_NOT_FOUND');
     }
+    // Snapshot de programa: exige acceso por matrícula/scoping (§0.1).
+    await this.scope.assertProgramaAccessible(this.prisma, actor, plantilla.programaId);
     return plantilla;
   }
 }

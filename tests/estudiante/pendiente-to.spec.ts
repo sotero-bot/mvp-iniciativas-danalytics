@@ -17,9 +17,9 @@ const base: Pendiente = {
 };
 
 describe('pendienteTo', () => {
-  it('encuesta_inicio → formulario con retorno al inicio', () => {
-    expect(pendienteTo({ ...base, tipo: 'encuesta_inicio', programaId: null })).toBe(
-      '/estudiante/formularios/pl1?from=%2Finicio',
+  it('encuesta_inicio (por programa) → formulario con retorno a las sesiones de su programa', () => {
+    expect(pendienteTo({ ...base, tipo: 'encuesta_inicio' })).toBe(
+      '/estudiante/formularios/pl1?from=%2Festudiante%2Fprogramas%2Fp1%2Fsesiones',
     );
   });
 

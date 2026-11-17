@@ -3,9 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma.service';
 import { ActorScopeService } from '../../auth/scoping/actor-scope.service';
 import type { AuthUser } from '../../auth/guards';
+import { ESTADOS_CON_ENCUESTA_INICIO } from '../../formularios/application/encuesta-inicio';
 
-// Pendientes ITEMIZADOS y atribuidos a su programa (o global, para la encuesta de
-// inicio) para que el frontend enlace a la acción real de cada uno, no a un listado
+// Pendientes ITEMIZADOS y atribuidos a su programa (la encuesta de inicio también es
+// por programa) para que el frontend enlace a la acción real de cada uno, no a un listado
 // genérico. `tipo` gobierna el destino; `plantillaId`/`programaId` lo parametrizan.
 // HU-13: `sesiones` son las sesiones del programa a las que está ligado el formulario (N:M);
 // vacío si no pertenece a ninguna.
@@ -56,14 +57,20 @@ export class PendientesEstudianteService {
         orderBy: { createdAt: 'desc' },
       }),
       // Formularios individuales del estudiante (misma lógica que /formularios/disponibles):
-      // la encuesta de inicio es la plantilla GLOBAL (programaId=null); el resto son de programa.
+      // snapshots de sus programas activos, incluida la encuesta de inicio de cada uno.
       this.prisma.plantillaFormulario.findMany({
         where: {
           activa: true,
           tipoFormulario: { in: ['diagnostico_inicial', 'diagnostico_final', 'feedback'] },
           OR: [
-            { programaId: null, tipoFormulario: 'diagnostico_inicial' },
             { programa: { is: { AND: [{ estado: 'activo' }, this.scope.programaScope(actor)] } } },
+            // La encuesta de inicio, en todo programa que el estudiante ve (también borrador).
+            {
+              tipoFormulario: 'diagnostico_inicial',
+              programa: {
+                is: { AND: [{ estado: { in: ESTADOS_CON_ENCUESTA_INICIO } }, this.scope.programaScope(actor)] },
+              },
+            },
           ],
         },
         select: {
@@ -85,16 +92,14 @@ export class PendientesEstudianteService {
 
     const pendientes: Pendiente[] = [];
 
-    // 1) Encuesta de inicio (gate global, sin programa). Deep-link al formulario.
-    const encuesta = plantillas.find(
-      (p) => p.programaId === null && p.tipoFormulario === 'diagnostico_inicial',
-    );
-    if (encuesta && !enviado(encuesta.respuestas)) {
+    // 1) Encuesta de inicio: una por programa (gate de ese programa). Deep-link al formulario.
+    for (const encuesta of plantillas) {
+      if (encuesta.tipoFormulario !== 'diagnostico_inicial' || enviado(encuesta.respuestas)) continue;
       pendientes.push({
         tipo: 'encuesta_inicio',
         plantillaId: encuesta.id,
-        programaId: null,
-        programaNombre: null,
+        programaId: encuesta.programaId,
+        programaNombre: encuesta.programa?.nombre ?? null,
         nombre: encuesta.nombre,
         sesiones: [],
       });
@@ -129,13 +134,10 @@ export class PendientesEstudianteService {
     }
 
     // 4) Formularios del programa pendientes (feedback / diagnóstico final). Deep-link
-    // al formulario, con `?from` a la vista del programa correspondiente. Se excluye
-    // el diagnóstico inicial por-programa: es un snapshot que NO se responde directo —
-    // el estudiante contesta la encuesta de inicio GLOBAL (gate), así que el snapshot
-    // nunca tendría respuesta y aparecería como pendiente para siempre (mismo criterio
-    // que la vista del programa en SesionesPage).
+    // al formulario, con `?from` a la vista del programa correspondiente. El diagnóstico
+    // inicial ya salió arriba como `encuesta_inicio`.
     for (const pl of plantillas) {
-      if (pl.programaId !== null && pl.tipoFormulario !== 'diagnostico_inicial' && !enviado(pl.respuestas)) {
+      if (pl.tipoFormulario !== 'diagnostico_inicial' && !enviado(pl.respuestas)) {
         pendientes.push({
           tipo: 'formulario',
           plantillaId: pl.id,
@@ -152,14 +154,12 @@ export class PendientesEstudianteService {
 
   /**
    * Pendientes de UN programa divididos por sesión (HU-13). El llamador ya verificó el acceso.
-   * Los de ámbito estudiante (encuesta de inicio, matrículas) van siempre a `generales`; los de
-   * programa (entregable, formulario) solo si son de `programaId`.
+   * Las matrículas por confirmar (ámbito estudiante) van siempre a `generales`; el resto
+   * (encuesta de inicio, entregable, formulario) solo si son de `programaId`.
    */
   async agrupar(actor: AuthUser, programaId: string): Promise<PendientesAgrupados> {
     const todos = await this.listar(actor);
-    const delPrograma = todos.filter(
-      (p) => p.tipo === 'encuesta_inicio' || p.tipo === 'matricula' || p.programaId === programaId,
-    );
+    const delPrograma = todos.filter((p) => p.tipo === 'matricula' || p.programaId === programaId);
 
     const sesiones = new Map<number, PendientesAgrupados['porSesion'][number]>();
     const generales: Pendiente[] = [];

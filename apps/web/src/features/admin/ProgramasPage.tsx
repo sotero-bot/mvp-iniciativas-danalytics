@@ -46,6 +46,7 @@ const emptyForm: FormState = {
   presentacionDesdeSesion: '',
   fechaInicio: '',
   fechaFin: '',
+  modelosIa: [],
   traduccionesPt: { nombre: '', descripcion: '' },
   plantillaSeleccion: {},
 };
@@ -140,6 +141,7 @@ export function ProgramasPage() {
       presentacionDesdeSesion: p.presentacionDesdeSesion != null ? String(p.presentacionDesdeSesion) : '',
       fechaInicio: p.fechaInicio ? p.fechaInicio.slice(0, 10) : '',
       fechaFin: p.fechaFin ? p.fechaFin.slice(0, 10) : '',
+      modelosIa: p.modelosIa ?? [],
       traduccionesPt: { nombre: '', descripcion: '' },
       plantillaSeleccion: {}, // no aplica al editar (el snapshot ya está tomado)
     };
@@ -162,6 +164,8 @@ export function ProgramasPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // El modal muestra el error junto al grupo; aquí solo se evita el envío.
+    if (form.modelosIa.length === 0) return;
     setSaving(true);
     try {
       const body = {
@@ -176,6 +180,7 @@ export function ProgramasPage() {
         presentacionDesdeSesion: form.presentacionDesdeSesion.trim() === '' ? null : Number(form.presentacionDesdeSesion),
         fechaInicio: form.fechaInicio || null,
         fechaFin: form.fechaFin || null,
+        modelosIa: form.modelosIa,
         // RF-46: plantillas globales elegidas (una por tipo). Solo se envía al crear.
         plantillaGlobalIds: Object.values(form.plantillaSeleccion).filter(Boolean),
       };

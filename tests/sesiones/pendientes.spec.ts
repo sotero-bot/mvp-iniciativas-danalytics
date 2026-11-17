@@ -79,19 +79,51 @@ function build(opts: { programas?: unknown[]; plantillas?: unknown[]; matriculas
 }
 
 describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () => {
-  it('REGRESIÓN: el diagnostico_inicial de programa queda excluido; el resto sí se lista', async () => {
-    // Si el refactor pierde la exclusión, el snapshot aparecería como pendiente para siempre.
-    const encuesta = plantilla({ id: 'pl-enc', nombre: 'Encuesta', programaId: null, tipoFormulario: 'diagnostico_inicial', programa: null });
-    const snapshotDiag = plantilla({ id: 'pl-diag', nombre: 'Diag programa', tipoFormulario: 'diagnostico_inicial' });
+  it('la encuesta de inicio es la del programa (encuesta_inicio con su programa), no un formulario más', async () => {
+    const encuesta = plantilla({ id: 'pl-enc', nombre: 'Encuesta', tipoFormulario: 'diagnostico_inicial' });
     const feedback = plantilla({ id: 'pl-fb' });
-    const { controller } = build({ plantillas: [encuesta, snapshotDiag, feedback] });
+    const { controller } = build({ plantillas: [encuesta, feedback] });
 
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
-    const ids = r.generales.map((p: any) => p.plantillaId);
-    expect(ids).toContain('pl-enc');
-    expect(ids).toContain('pl-fb');
-    expect(ids).not.toContain('pl-diag');
+    expect(r.generales).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ tipo: 'encuesta_inicio', plantillaId: 'pl-enc', programaId: 'p1', programaNombre: 'Programa 1' }),
+        expect.objectContaining({ tipo: 'formulario', plantillaId: 'pl-fb' }),
+      ]),
+    );
     expect(r.total).toBe(2);
+  });
+
+  it('con dos programas: una encuesta_inicio por programa; cada vista ve solo la suya', async () => {
+    const encP1 = plantilla({ id: 'enc-p1', tipoFormulario: 'diagnostico_inicial' });
+    const encP2 = plantilla({
+      id: 'enc-p2',
+      tipoFormulario: 'diagnostico_inicial',
+      programaId: 'p2',
+      programa: { id: 'p2', nombre: 'Programa 2' },
+    });
+    const { controller } = build({ plantillas: [encP1, encP2] });
+
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.generales.map((p: any) => p.plantillaId)).toEqual(['enc-p1']);
+    expect(r.total).toBe(1);
+  });
+
+  it('la consulta trae la encuesta de inicio también de programas en borrador; el resto solo de activos', async () => {
+    const { controller, prisma } = build({ plantillas: [] });
+    await controller.pendientesPrograma('p1', ESTUDIANTE);
+    const where = prisma.plantillaFormulario.findMany.mock.calls[0][0].where;
+    const [activos, encuesta] = where.OR;
+    expect(activos.programa.is.AND[0]).toEqual({ estado: 'activo' });
+    expect(encuesta.tipoFormulario).toBe('diagnostico_inicial');
+    expect(encuesta.programa.is.AND[0]).toEqual({ estado: { in: ['borrador', 'activo'] } });
+  });
+
+  it('encuesta de inicio ya enviada en un programa no es pendiente', async () => {
+    const enc = plantilla({ id: 'enc-p1', tipoFormulario: 'diagnostico_inicial', respuestas: [{ estado: 'submitted' }] });
+    const { controller } = build({ plantillas: [enc] });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.total).toBe(0);
   });
 
   it('formulario ligado a la sesión 2 → porSesion', async () => {
@@ -111,11 +143,11 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   });
 
   it('encuesta_inicio → siempre generales', async () => {
-    const encuesta = plantilla({ id: 'pl-enc', programaId: null, tipoFormulario: 'diagnostico_inicial', sesiones: enSesiones(2), programa: null });
+    const encuesta = plantilla({ id: 'pl-enc', tipoFormulario: 'diagnostico_inicial', sesiones: enSesiones(2) });
     const { controller } = build({ plantillas: [encuesta] });
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
     expect(r.porSesion).toEqual([]);
-    expect(r.generales).toMatchObject([{ tipo: 'encuesta_inicio', sesiones: [] }]);
+    expect(r.generales).toMatchObject([{ tipo: 'encuesta_inicio', programaId: 'p1', sesiones: [] }]);
   });
 
   it('matricula → siempre generales', async () => {
@@ -162,7 +194,7 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   });
 
   it('total cuenta cada pendiente UNA vez aunque salga en varias sesiones', async () => {
-    const encuesta = plantilla({ id: 'pl-enc', programaId: null, tipoFormulario: 'diagnostico_inicial', programa: null });
+    const encuesta = plantilla({ id: 'pl-enc', tipoFormulario: 'diagnostico_inicial' });
     const { controller } = build({
       plantillas: [
         encuesta,

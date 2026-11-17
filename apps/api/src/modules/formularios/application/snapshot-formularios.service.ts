@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'crypto';
 
 import { PrismaService } from '../../../prisma.service';
 import { AppError } from '../../../shared/errors/AppError';
+import { asegurarDiagnosticoInicial, copiarPlantilla, PlantillaConCampos } from './copiar-plantilla';
 
 type Tx = Prisma.TransactionClient;
 
@@ -166,6 +166,15 @@ export class SnapshotFormulariosService {
     });
   }
 
+  /**
+   * La encuesta de inicio es obligatoria en todo programa: si el programa aún no tiene
+   * snapshot `diagnostico_inicial`, copia el global activo de ese tipo. Idempotente; no
+   * toca un snapshot existente (RF-48). Devuelve true si creó uno.
+   */
+  async asegurarDiagnosticoInicial(programaId: string, creadoPorId?: string | null): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => asegurarDiagnosticoInicial(tx, programaId, creadoPorId ?? null));
+  }
+
   private async copiarGlobales(tx: Tx, programaId: string, creadoPorId: string | null): Promise<number> {
     const globales = await tx.plantillaFormulario.findMany({
       where: { programaId: null, activa: true },
@@ -189,45 +198,12 @@ export class SnapshotFormulariosService {
   }
 
   /** Copia un global (plantilla + campos con jerarquía campoPadreId) al programa. */
-  private async copiarPlantilla(
+  private copiarPlantilla(
     tx: Tx,
-    global: Prisma.PlantillaFormularioGetPayload<{ include: { campos: true } }>,
+    global: PlantillaConCampos,
     programaId: string,
     creadoPorId: string | null,
   ): Promise<string> {
-    const snapshot = await tx.plantillaFormulario.create({
-      data: {
-        id: randomUUID(),
-        programaId,
-        tipoFormulario: global.tipoFormulario,
-        nombre: global.nombre,
-        descripcion: global.descripcion,
-        version: global.version,
-        activa: true,
-        snapshotDeId: global.id,
-        creadoPorId,
-      },
-    });
-
-    // Copia de campos preservando la jerarquía campoPadreId (grupo_repetible).
-    const idMap = new Map<string, string>();
-    for (const campo of global.campos) idMap.set(campo.id, randomUUID());
-    for (const campo of global.campos) {
-      await tx.campoFormulario.create({
-        data: {
-          id: idMap.get(campo.id)!,
-          plantillaId: snapshot.id,
-          campoPadreId: campo.campoPadreId ? idMap.get(campo.campoPadreId) ?? null : null,
-          tipoCampo: campo.tipoCampo,
-          etiqueta: campo.etiqueta,
-          descripcion: campo.descripcion,
-          dimension: campo.dimension,
-          esObligatorio: campo.esObligatorio,
-          orden: campo.orden,
-          configJson: campo.configJson as Prisma.InputJsonValue,
-        },
-      });
-    }
-    return snapshot.id;
+    return copiarPlantilla(tx, global, programaId, creadoPorId);
   }
 }

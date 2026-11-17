@@ -117,16 +117,15 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
     return () => { cancelled = true; };
   }, [programaId]);
 
-  // Encuesta de inicio: diagnóstico inicial GLOBAL (programaId=null). Es el gate.
+  // Encuesta de inicio DE ESTE PROGRAMA (snapshot diagnostico_inicial). Es el gate.
   const encuestaInicio = formularios.find(
-    (f) => f.programaId === null && f.tipoFormulario === 'diagnostico_inicial',
+    (f) => f.programaId === programaId && f.tipoFormulario === 'diagnostico_inicial',
   );
   const gateActivo = !!encuestaInicio && encuestaInicio.estado !== 'enviado';
 
   const misGrupos = grupos.filter((g) => g.programa.id === programaId);
   // Formularios propios del programa (feedback, diagnóstico final). El diagnóstico
-  // inicial se excluye: es la encuesta de inicio GLOBAL que ya vive en el gate, no
-  // un formulario del programa.
+  // inicial se excluye: es la encuesta de inicio, que ya vive en el gate.
   const formulariosPrograma = formularios.filter(
     (f) => f.programaId === programaId && f.tipoFormulario !== 'diagnostico_inicial',
   );

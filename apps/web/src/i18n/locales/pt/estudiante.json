@@ -2,7 +2,7 @@
   "home": {
     "cargando": "Carregando…",
     "pendientes_title": "Pendências",
-    "pendiente_encuesta": "Pesquisa inicial sem responder",
+    "pendiente_encuesta": "Pesquisa inicial de {{programa}} sem responder",
     "pendiente_matricula": "{{programa}}: confirme seu registro",
     "pendiente_formulario": "{{programa}}: {{nombre}}",
     "pendiente_entregable": "{{programa}}: desafio de grupo sem entregar",

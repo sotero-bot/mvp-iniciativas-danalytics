@@ -65,9 +65,8 @@ export function shapeFichaParaCliente(ficha: FichaEstudiante): FichaEstudiante {
   return { ...ficha, reto: retoSinEntregable };
 }
 
-// Tipos individuales que aparecen en la ficha. `feedback` queda fuera (RN-06) y el
-// `diagnostico_inicial` POR PROGRAMA también: es un snapshot que nunca se responde directo
-// (el estudiante contesta la encuesta de inicio GLOBAL), igual que en pendientes-estudiante.
+// Tipos individuales que aparecen en la ficha. `feedback` queda fuera (RN-06). La encuesta
+// de inicio (`diagnostico_inicial`) y el diagnóstico final son snapshots DEL PROGRAMA.
 const TIPOS_EXCLUIDOS = new Set(['feedback']);
 
 @Injectable()
@@ -240,18 +239,16 @@ export class FichaEstudianteService {
     }));
   }
 
-  // Misma consulta de plantillas individuales que pendientes-estudiante (la encuesta de inicio
-  // GLOBAL + las del programa), sin feedback ni snapshot inicial. Con `usuarioId` trae solo el
+  // Misma consulta de plantillas individuales que pendientes-estudiante (encuesta de inicio y
+  // diagnóstico final del programa), sin feedback. Con `usuarioId` trae solo el
   // ESTADO de sus respuestas (nunca datos ni scores). Se re-filtra en código: defensa en
   // profundidad por si cambia el `where`.
   private async plantillasIndividuales(programaId: string, usuarioId?: string) {
     const plantillas = await this.prisma.plantillaFormulario.findMany({
       where: {
         activa: true,
-        OR: [
-          { programaId: null, tipoFormulario: 'diagnostico_inicial' },
-          { programaId, tipoFormulario: 'diagnostico_final' },
-        ],
+        programaId,
+        tipoFormulario: { in: ['diagnostico_inicial', 'diagnostico_final'] },
       },
       select: {
         id: true,
@@ -268,7 +265,7 @@ export class FichaEstudianteService {
     return plantillas
       .filter(
         (p) =>
-          !TIPOS_EXCLUIDOS.has(p.tipoFormulario) && (p.programaId === null || p.tipoFormulario !== 'diagnostico_inicial'),
+          !TIPOS_EXCLUIDOS.has(p.tipoFormulario) && p.programaId === programaId,
       )
       .map((p) => ({ ...p, respuestas: ('respuestas' in p && Array.isArray(p.respuestas) ? p.respuestas : []) as { estado: string; enviadoEn: Date | null }[] }));
   }

@@ -86,3 +86,8 @@ if should_sync; then
 else
   echo "[db-sync] → omito db push y seeds"
 fi
+
+# Migraciones de datos idempotentes: corren en CADA deploy (no dependen de should_sync,
+# porque pueden no traer cambio de schema). Solo insertan; seguras en la BD compartida.
+echo "[db-sync] → migración de datos: encuesta de inicio por programa"
+npm run migrate:encuesta-inicio || exit 1
