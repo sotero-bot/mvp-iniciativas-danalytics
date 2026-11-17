@@ -4,7 +4,35 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { construirEntradasPrograma } from '../../apps/web/src/components/sidebar-programas';
+import { construirEntradasPrograma, rutaAlCambiarPrograma } from '../../apps/web/src/components/sidebar-programas';
+
+describe('rutaAlCambiarPrograma', () => {
+  it('estudiante: conserva la sección al cambiar de programa', () => {
+    expect(rutaAlCambiarPrograma('estudiante', '/estudiante/programas/p1/sesiones', 'p1', 'p2'))
+      .toBe('/estudiante/programas/p2/sesiones');
+    expect(rutaAlCambiarPrograma('estudiante', '/estudiante/programas/p1/pendientes', 'p1', 'p2'))
+      .toBe('/estudiante/programas/p2/pendientes');
+  });
+
+  it('subruta no listada de un programa: va a la primera entrada del nuevo', () => {
+    expect(rutaAlCambiarPrograma('estudiante', '/estudiante/programas/p1/formularios/f9', 'p1', 'p2'))
+      .toBe('/estudiante/programas/p2/sesiones');
+  });
+
+  it('fuera de un programa (Inicio): va a la primera entrada', () => {
+    expect(rutaAlCambiarPrograma('facilitador', '/', null, 'p2')).toBe('/facilitador/programas/p2/sesiones');
+  });
+
+  it('cliente: participantes → participantes (no confunde con el prefijo del resumen)', () => {
+    expect(rutaAlCambiarPrograma('cliente_admin', '/portal/programas/p1/participantes', 'p1', 'p2'))
+      .toBe('/portal/programas/p2/participantes');
+    expect(rutaAlCambiarPrograma('cliente_admin', '/portal/programas/p1', 'p1', 'p2')).toBe('/portal/programas/p2');
+  });
+
+  it('rol sin entradas devuelve null', () => {
+    expect(rutaAlCambiarPrograma('danalytics_admin', '/', null, 'p2')).toBeNull();
+  });
+});
 
 describe('construirEntradasPrograma', () => {
   it('estudiante: Sesiones, Grupo y Pendientes con sus rutas', () => {

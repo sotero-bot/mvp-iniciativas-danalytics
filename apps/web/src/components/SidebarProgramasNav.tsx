@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping } from '../shared/api/fetchWithErrorMapping';
 import { SidebarIcon } from './SidebarIcon';
-import { construirEntradasPrograma } from './sidebar-programas';
+import { construirEntradasPrograma, rutaAlCambiarPrograma } from './sidebar-programas';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 const STORAGE_KEY = 'sidebar_programa';
@@ -75,6 +75,7 @@ const PROGRAMA_EN_URL = /^\/(?:estudiante|facilitador|portal)\/programas\/([^/]+
 export function SidebarProgramasNav({ role }: { role: string }) {
   const { t } = useTranslation(['admin', 'common', 'programa']);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const habilitado = construirEntradasPrograma(role, '_').length > 0;
 
   const [programas, setProgramas] = useState<ProgramaNav[] | null>(programasCache.get(role) ?? null);
@@ -137,7 +138,15 @@ export function SidebarProgramasNav({ role }: { role: string }) {
               type="button"
               className={`nav-sub-item nav-sub-programa${activo ? ' active' : ''}`}
               aria-pressed={activo}
-              onClick={() => { setSeleccionado(p.id); guardarSeleccion(p.id); }}
+              onClick={() => {
+                setSeleccionado(p.id);
+                guardarSeleccion(p.id);
+                // La vista lee el programa de la URL: cambiar solo la selección local dejaba
+                // la página en el programa anterior.
+                if (p.id === idEnUrl) return;
+                const destino = rutaAlCambiarPrograma(role, pathname, idEnUrl, p.id);
+                if (destino) navigate(destino);
+              }}
             >
               <span className="nav-sub-programa-nombre">{p.nombre}</span>
               {p.fase && (

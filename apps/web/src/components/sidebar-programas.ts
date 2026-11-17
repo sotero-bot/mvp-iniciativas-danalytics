@@ -42,3 +42,25 @@ export function construirEntradasPrograma(role: string, programaId: string): Ent
       return [];
   }
 }
+
+// Ruta a la que se navega al elegir otro programa en el sidebar: la misma sección en la
+// que estaba el usuario (Sesiones → Sesiones del nuevo programa) o, si no estaba en una
+// vista de programa, la primera entrada. null si el rol no tiene entradas.
+export function rutaAlCambiarPrograma(
+  role: string,
+  pathname: string,
+  idActual: string | null,
+  idNuevo: string,
+): string | null {
+  const nuevas = construirEntradasPrograma(role, idNuevo);
+  if (nuevas.length === 0) return null;
+  if (idActual) {
+    // Coincidencia más larga: en cliente, `/portal/programas/:id` es prefijo de `/participantes`.
+    const actual = construirEntradasPrograma(role, idActual)
+      .filter((e) => pathname === e.to || pathname.startsWith(`${e.to}/`))
+      .sort((a, b) => b.to.length - a.to.length)[0];
+    const equivalente = actual && nuevas.find((e) => e.key === actual.key);
+    if (equivalente) return equivalente.to;
+  }
+  return nuevas[0].to;
+}
