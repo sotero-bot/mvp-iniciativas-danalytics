@@ -7,6 +7,7 @@ import { ProgramasDashboardPanel } from './ProgramasDashboardPanel';
 import { Modal, Field, StatusBadge, Loading, EmptyState, PageHeader } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import type { StatusVariant } from '../../components/ui';
+import { MODELOS_IA } from '../../shared/modelosIa';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -36,6 +37,7 @@ interface Programa {
   fechaFin: string | null;
   activo: boolean;
   bitacoraHabilitadaEn: string | null; // O-01
+  modelosIa: string[]; // catálogo MODELOS_IA; sustituyen "Gemini" en la encuesta de inicio
   createdAt: string;
   updatedAt: string;
   empresa: { id: string; nombre: string } | null;
@@ -84,6 +86,7 @@ interface FormState {
   presentacionDesdeSesion: string; // RF-32 ('' = sin gate de sesión)
   fechaInicio: string;
   fechaFin: string;
+  modelosIa: string[]; // obligatorio, mínimo 1
   traduccionesPt: TraduccionCampos;
   // RF-46: plantilla global elegida por tipo (''=ninguna). Solo aplica al crear.
   plantillaSeleccion: Record<string, string>;
@@ -101,6 +104,7 @@ const emptyForm: FormState = {
   presentacionDesdeSesion: '',
   fechaInicio: '',
   fechaFin: '',
+  modelosIa: [],
   traduccionesPt: { nombre: '', descripcion: '' },
   plantillaSeleccion: {},
 };
@@ -195,6 +199,7 @@ export function ProgramasPage() {
       presentacionDesdeSesion: p.presentacionDesdeSesion != null ? String(p.presentacionDesdeSesion) : '',
       fechaInicio: p.fechaInicio ? p.fechaInicio.slice(0, 10) : '',
       fechaFin: p.fechaFin ? p.fechaFin.slice(0, 10) : '',
+      modelosIa: p.modelosIa ?? [],
       traduccionesPt: { nombre: '', descripcion: '' },
       plantillaSeleccion: {}, // no aplica al editar (el snapshot ya está tomado)
     };
@@ -217,6 +222,8 @@ export function ProgramasPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // El modal muestra el error junto al grupo; aquí solo se evita el envío.
+    if (form.modelosIa.length === 0) return;
     setSaving(true);
     try {
       const body = {
@@ -231,6 +238,7 @@ export function ProgramasPage() {
         presentacionDesdeSesion: form.presentacionDesdeSesion.trim() === '' ? null : Number(form.presentacionDesdeSesion),
         fechaInicio: form.fechaInicio || null,
         fechaFin: form.fechaFin || null,
+        modelosIa: form.modelosIa,
         // RF-46: plantillas globales elegidas (una por tipo). Solo se envía al crear.
         plantillaGlobalIds: Object.values(form.plantillaSeleccion).filter(Boolean),
       };
@@ -502,6 +510,11 @@ function ProgramaFormModal({
 }: ProgramaFormModalProps) {
   const { t } = useTranslation(['admin', 'common', 'programa', 'formularios']);
   const [langTab, setLangTab] = useState<'es' | 'pt'>('es');
+  // El error de "sin modelos" se muestra solo tras intentar guardar.
+  const [intentoGuardar, setIntentoGuardar] = useState(false);
+  const errorModelos = intentoGuardar && form.modelosIa.length === 0
+    ? t('admin:programas.fields.modelos_ia_requerido')
+    : undefined;
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
     padding: '6px 12px',
@@ -518,7 +531,10 @@ function ProgramaFormModal({
       title={editing ? t('admin:programas.modal.title_edit') : t('admin:programas.modal.title_create')}
       maxWidth={620}
     >
-        <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form
+          onSubmit={e => { setIntentoGuardar(true); onSubmit(e); }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
           <div style={{ borderBottom: '1px solid var(--color-border)', display: 'flex', gap: 4 }}>
             <button type="button" onClick={() => setLangTab('es')} className="btn-link" style={tabStyle(langTab === 'es')}>
               🇪🇸 {t('admin:programas.lang.es')}
@@ -610,6 +626,37 @@ function ProgramaFormModal({
               </div>
             </Field>
           </div>
+
+          {/* Modelos de IA del programa: obligatorio (mínimo 1). Sustituyen "Gemini"
+              en los enunciados de la encuesta de inicio. */}
+          <Field
+            label={t('admin:programas.fields.modelos_ia')}
+            hint={t('admin:programas.fields.modelos_ia_hint')}
+            error={errorModelos}
+            required
+          >
+            <div
+              role="group"
+              aria-invalid={errorModelos ? true : undefined}
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}
+            >
+              {MODELOS_IA.map(m => (
+                <label key={m.valor} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={form.modelosIa.includes(m.valor)}
+                    onChange={e => setForm(f => ({
+                      ...f,
+                      modelosIa: e.target.checked
+                        ? [...f.modelosIa, m.valor]
+                        : f.modelosIa.filter(v => v !== m.valor),
+                    }))}
+                  />
+                  {m.etiqueta}
+                </label>
+              ))}
+            </div>
+          </Field>
 
           <div className="form-grid form-grid-3">
             <Field label={t('admin:programas.fields.estado')}>

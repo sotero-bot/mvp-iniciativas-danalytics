@@ -119,7 +119,7 @@ export function EstudianteSesionesPage() {
       {loading && <Loading label={t('common:loading')} />}
 
       {!loading && encuestaInicio && (
-        <EncuestaInicioCard encuesta={encuestaInicio} gateActivo={gateActivo} from={from} />
+        <EncuestaInicioCard encuesta={encuestaInicio} gateActivo={gateActivo} from={from} programaId={programaId} />
       )}
 
       {!loading && (
@@ -184,10 +184,13 @@ function EncuestaInicioCard({
   encuesta,
   gateActivo,
   from,
+  programaId,
 }: {
   encuesta: FormularioDisponible;
   gateActivo: boolean;
   from: string;
+  // Programa desde el que se abre: sus modelos de IA personalizan el texto.
+  programaId: string;
 }) {
   const { t } = useTranslation(['estudiante', 'formularios']);
 
@@ -229,7 +232,10 @@ function EncuestaInicioCard({
         {t('estudiante:programa.encuesta_inicio_desc')}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <Link className="btn btn-primary" to={`/estudiante/formularios/${encuesta.id}?from=${encodeURIComponent(from)}`}>
+        <Link
+          className="btn btn-primary"
+          to={`/estudiante/formularios/${encuesta.id}?from=${encodeURIComponent(from)}&programaId=${encodeURIComponent(programaId)}`}
+        >
           {encuesta.estado === 'en_progreso'
             ? t('formularios:estudiante.continuar')
             : t('formularios:estudiante.responder')}

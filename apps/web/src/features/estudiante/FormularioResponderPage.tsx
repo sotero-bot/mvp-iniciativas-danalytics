@@ -57,6 +57,9 @@ export function FormularioResponderPage() {
   // Al abrirse desde la vista de programa (?from=), el enlace de "volver" regresa
   // ahí; si no, cae a "Mis programas".
   const backTo = searchParams.get('from') || '/estudiante/programas';
+  // Encuesta de inicio: programa desde el que se abrió (sus modelos de IA sustituyen
+  // "Gemini" en los enunciados). Sin él, el backend usa el programa más reciente.
+  const programaId = searchParams.get('programaId');
   const { t, i18n } = useTranslation(['formularios', 'common']);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [datos, setDatos] = useState<Datos>({});
@@ -82,7 +85,9 @@ export function FormularioResponderPage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}?locale=${i18n.language}`)
+    const params = new URLSearchParams({ locale: i18n.language });
+    if (programaId) params.set('programaId', programaId);
+    fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}?${params.toString()}`)
       .then((res) => res.json())
       .then((data: Formulario) => {
         if (cancelled) return;
@@ -95,7 +100,7 @@ export function FormularioResponderPage() {
       .catch((err) => { if (!cancelled) toast.error(translateError(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [plantillaId, i18n.language]);
+  }, [plantillaId, i18n.language, programaId]);
 
   const guardarDraft = useCallback(async () => {
     if (savingRef.current || enviadoRef.current) return;

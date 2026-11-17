@@ -96,12 +96,47 @@ describe('AdminProgramasController.updatePrograma — transición de estado (RF-
       empresaId: 'e1',
       facilitadorIds: ['f1'],
       estado: 'activo' as any,
+      modelosIa: ['gemini'],
     });
     expect(snapshotsMock.snapshotPrograma).toHaveBeenCalledTimes(1);
 
     snapshotsMock.snapshotPrograma.mockClear();
-    await controller.createPrograma({ nombre: 'P2', empresaId: 'e1', facilitadorIds: ['f1'] });
+    await controller.createPrograma({ nombre: 'P2', empresaId: 'e1', facilitadorIds: ['f1'], modelosIa: ['gemini'] });
     expect(snapshotsMock.snapshotPrograma).not.toHaveBeenCalled();
+  });
+
+  it('modelosIa: crear sin modelos → PROGRAMA_SIN_MODELOS_IA; valor fuera de catálogo → VALIDATION_ERROR', async () => {
+    const { controller } = buildController('borrador');
+    const create = vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: data.id, ...data }));
+    (controller as any).prisma.programa.create = create;
+
+    await expect(
+      controller.createPrograma({ nombre: 'P', empresaId: 'e1', modelosIa: [] }),
+    ).rejects.toMatchObject({ code: 'PROGRAMA_SIN_MODELOS_IA', statusCode: 400 });
+    await expect(
+      controller.createPrograma({ nombre: 'P', empresaId: 'e1' } as any),
+    ).rejects.toMatchObject({ code: 'PROGRAMA_SIN_MODELOS_IA' });
+    await expect(
+      controller.createPrograma({ nombre: 'P', empresaId: 'e1', modelosIa: ['gemini', 'inventado'] }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(create).not.toHaveBeenCalled();
+
+    await controller.createPrograma({ nombre: 'P', empresaId: 'e1', modelosIa: ['chatgpt', 'gemini', 'chatgpt'] });
+    expect(create.mock.calls[0][0].data.modelosIa).toEqual(['chatgpt', 'gemini']);
+  });
+
+  it('modelosIa: editar con lista vacía → PROGRAMA_SIN_MODELOS_IA; sin el campo no la toca', async () => {
+    const { controller } = buildController('borrador');
+    await expect(
+      controller.updatePrograma('p1', { modelosIa: [] }),
+    ).rejects.toMatchObject({ code: 'PROGRAMA_SIN_MODELOS_IA' });
+
+    const update = vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'p1', ...data }));
+    (controller as any).prisma.programa.update = update;
+    await controller.updatePrograma('p1', { nombre: 'X' });
+    expect(update.mock.calls[0][0].data).not.toHaveProperty('modelosIa');
+    await controller.updatePrograma('p1', { modelosIa: ['copilot'] });
+    expect(update.mock.calls[1][0].data.modelosIa).toEqual(['copilot']);
   });
 
   it('GRUPO_MIN_INTEGRANTES: no se activa con un grupo de menos de 2 miembros', async () => {

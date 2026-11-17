@@ -14,6 +14,7 @@ import {
 } from '../../../shared/i18n/translatable-locales';
 import { derivarConfigPublica } from '../application/form-config';
 import { calcularScoresPorDimension, CampoParaScoring } from '../application/scoring';
+import { formatearModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
 
 // Fase 2: formularios individuales (usuarioRespondienteId). Los grupales
 // (bitacora / plantilla_proyecto) llegan con la Fase 3 vía recursos de grupo.
@@ -114,6 +115,7 @@ export class EstudianteFormulariosController {
     @Param('plantillaId') plantillaId: string,
     @CurrentUser() actor: AuthUser,
     @Query('locale') locale?: string,
+    @Query('programaId') programaId?: string,
   ) {
     const plantilla = await this.assertRespondible(plantillaId, actor);
 
@@ -137,6 +139,11 @@ export class EstudianteFormulariosController {
           ])
         : [{}, {}];
 
+    // Encuesta de inicio global: "Gemini" en los enunciados → modelos del programa.
+    const modelos = this.esEncuestaInicio(plantilla)
+      ? await this.modelosDelPrograma(actor, programaId, locale)
+      : null;
+
     const pt = plantillaOverlay[plantilla.id] ?? {};
     return {
       id: plantilla.id,
@@ -146,13 +153,16 @@ export class EstudianteFormulariosController {
       descripcion: pt.descripcion ?? plantilla.descripcion,
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
-        return {
-          ...campo,
-          etiqueta: ct.etiqueta ?? campo.etiqueta,
-          descripcion: ct.descripcion ?? campo.descripcion,
-          // RNF-04/RN-02: nunca configJson (contiene score); solo la config pública.
-          configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
-        };
+        return sustituirModelosEnCampo(
+          {
+            ...campo,
+            etiqueta: ct.etiqueta ?? campo.etiqueta,
+            descripcion: ct.descripcion ?? campo.descripcion,
+            // RNF-04/RN-02: nunca configJson (contiene score); solo la config pública.
+            configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
+          },
+          modelos,
+        );
       }),
       respuesta: respuesta
         ? { estado: respuesta.estado, datos: respuesta.datosRespuestaJson, enviadoEn: respuesta.enviadoEn }
@@ -282,6 +292,37 @@ export class EstudianteFormulariosController {
 
     // Solo confirmación: sin scores, sin desglose (RF-29).
     return { ok: true, estado: 'submitted', enviadoEn: ahora };
+  }
+
+  private esEncuestaInicio(plantilla: { programaId: string | null; tipoFormulario: TipoFormulario }) {
+    return plantilla.programaId === null && plantilla.tipoFormulario === 'diagnostico_inicial';
+  }
+
+  // Modelos de IA con los que se personaliza la encuesta de inicio (global):
+  //  1. el programa desde el que entra el estudiante (?programaId), si le es accesible;
+  //  2. si no, su programa más reciente con modelos;
+  //  3. si no hay ninguno → null (el texto se deja con "Gemini").
+  // Un programaId ajeno o inválido no falla: cae a la regla 2 (la encuesta es global).
+  private async modelosDelPrograma(
+    actor: AuthUser,
+    programaId: string | undefined,
+    locale: string | undefined,
+  ): Promise<string | null> {
+    const scope = this.scope.programaScope(actor);
+    const conModelos: Prisma.ProgramaWhereInput = { NOT: { modelosIa: { isEmpty: true } } };
+    const programa =
+      (programaId
+        ? await this.prisma.programa.findFirst({
+            where: { AND: [{ id: programaId }, scope, conModelos] },
+            select: { modelosIa: true },
+          })
+        : null) ??
+      (await this.prisma.programa.findFirst({
+        where: { AND: [scope, conModelos] },
+        select: { modelosIa: true },
+        orderBy: { createdAt: 'desc' },
+      }));
+    return programa ? formatearModelos(programa.modelosIa, locale) : null;
   }
 
   // El formulario debe ser un snapshot activo de tipo individual, de un programa

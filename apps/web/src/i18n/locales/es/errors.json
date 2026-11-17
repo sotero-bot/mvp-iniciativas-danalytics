@@ -36,6 +36,7 @@
   "INVALID_INPUT": "Datos de entrada inválidos.",
   "PROGRAMA_NOT_FOUND": "El programa no existe.",
   "PROGRAMA_DUPLICATE": "Ya existe un programa con esos datos.",
+  "PROGRAMA_SIN_MODELOS_IA": "Selecciona al menos un modelo de IA para el programa.",
   "SESION_NOT_FOUND": "La sesión no existe.",
   "SESION_DUPLICATE": "Ya existe una sesión con ese número en el programa.",
   "SESION_FUERA_DE_RANGO": "La fecha de la sesión debe estar dentro del rango de fechas del programa.",
