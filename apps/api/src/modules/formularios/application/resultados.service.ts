@@ -8,7 +8,9 @@ import {
   CampoAgregado,
   CampoParaFormato,
   DimensionesPorCategoria,
+  formatValorLegible,
 } from './agregados';
+import { formatearModelos, sustituirModelosEnCampo } from './sustituir-modelos';
 import { ScoresPorDimension } from './scoring';
 import { remapearDatos, unificarCampos } from './unificar-campos';
 
@@ -38,6 +40,16 @@ export interface DiagnosticoInicialGlobal extends DiagnosticoAgregado {
   porCampo: CampoAgregado[];
   campos: CampoDiagnostico[];
   individuales: (DiagnosticoIndividual & { datos: Record<string, unknown> })[];
+}
+
+export interface EncuestaInicioFacilitador {
+  totalRespuestas: number;
+  porCampo: CampoAgregado[];
+  individuales: {
+    usuario: { id: string; nombre: string; email: string | null };
+    enviadoEn: Date | null;
+    respuestas: { campoId: string; etiqueta: string; seccion?: string; valor: string }[];
+  }[];
 }
 
 /**
@@ -90,6 +102,86 @@ export class ResultadosService {
         campos,
         respuestas.map(r => (r.datosRespuestaJson ?? {}) as Record<string, unknown>),
       ),
+    };
+  }
+
+  // HU-05 (17 Nov 2026) — DEROGA RF-33 solo para `diagnostico_inicial`: el facilitador ve la
+  // encuesta de ingreso de SU programa agregada por pregunta e individual con nombre.
+  // Siguen vigentes RNF-04/RN-02 (nunca configJson, `score` ni scoresPorDimensionJson: ni
+  // siquiera se piden a la BD; los valores se resuelven a etiquetas aquí) y RN-06 (el feedback
+  // sigue anónimo: este método solo lee `diagnostico_inicial`). El llamador ya validó el scope.
+  async encuestaInicioFacilitador(programaId: string, locale?: string): Promise<EncuestaInicioFacilitador> {
+    const [programa, respuestas] = await Promise.all([
+      this.prisma.programa.findUnique({ where: { id: programaId }, select: { modelosIa: true } }),
+      this.prisma.respuestaFormulario.findMany({
+        where: this.whereRespuestasDeTipo(programaId, 'diagnostico_inicial'),
+        select: {
+          plantillaId: true,
+          datosRespuestaJson: true,
+          enviadoEn: true,
+          usuarioRespondiente: { select: { id: true, nombre: true, email: true } },
+        },
+        orderBy: { enviadoEn: 'asc' },
+      }),
+    ]);
+    if (respuestas.length === 0) return { totalRespuestas: 0, porCampo: [], individuales: [] };
+
+    const camposTodos = await this.prisma.campoFormulario.findMany({
+      where: { plantillaId: { in: [...new Set(respuestas.map(r => r.plantillaId))] } },
+      select: {
+        id: true,
+        campoPadreId: true,
+        tipoCampo: true,
+        etiqueta: true,
+        descripcion: true,
+        orden: true,
+        configJson: true,
+      },
+      orderBy: { orden: 'asc' },
+    });
+
+    // "Gemini" del enunciado → modelos del programa (igual que se le sirve al estudiante).
+    // Solo enunciados: las opciones (configJson.opciones) no se tocan.
+    const modelos = programa ? formatearModelos(programa.modelosIa, locale) : null;
+    const camposConModelos = camposTodos.map(c => {
+      const seccion = (c.configJson as { seccion?: unknown } | null)?.seccion;
+      const { etiqueta, configPublica } = sustituirModelosEnCampo(
+        { etiqueta: c.etiqueta, descripcion: c.descripcion, configPublica: { seccion } },
+        modelos,
+      );
+      return { ...c, etiqueta, seccion: typeof configPublica.seccion === 'string' ? configPublica.seccion : undefined };
+    });
+
+    // Varias copias/versiones de la encuesta: una pregunta una sola vez, con datos remapeados.
+    const { canonicos: campos, idCanonico } = unificarCampos(camposConModelos);
+    const datosList = respuestas.map(
+      r => remapearDatos((r.datosRespuestaJson ?? {}) as Record<string, unknown>, idCanonico).datos,
+    );
+    const camposTop = campos.filter(c => !c.campoPadreId);
+    const hijosPorPadre = new Map<string, CampoParaFormato[]>();
+    for (const c of campos) {
+      if (!c.campoPadreId) continue;
+      hijosPorPadre.set(c.campoPadreId, [...(hijosPorPadre.get(c.campoPadreId) ?? []), c]);
+    }
+
+    return {
+      totalRespuestas: respuestas.length,
+      porCampo: agregarPorCampo(camposTop, datosList),
+      individuales: respuestas
+        .map((r, i) => ({ r, datos: datosList[i] }))
+        .filter(({ r }) => r.usuarioRespondiente)
+        .map(({ r, datos }) => ({
+          usuario: r.usuarioRespondiente!,
+          enviadoEn: r.enviadoEn,
+          respuestas: camposTop
+            .map(c => ({
+              campoId: c.id,
+              etiqueta: c.etiqueta,
+              seccion: c.seccion,
+              valor: formatValorLegible(c, datos[c.id], hijosPorPadre),
+            }))
+            .filter(x => x.valor !== ''),
+        })),
     };
   }
 

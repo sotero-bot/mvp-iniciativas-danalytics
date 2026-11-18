@@ -71,6 +71,9 @@ describe('agregarPorCampo — feedback anónimo (RF-36/RN-06)', () => {
     const serializado = JSON.stringify(resultado);
     expect(serializado).not.toContain('usuario');
     expect(serializado).not.toContain('email');
+    // RNF-04/RN-02: el `score` de las opciones de configJson no sale en el agregado (HU-05).
+    expect(serializado).not.toContain('score');
+    expect(serializado).not.toContain('configJson');
   });
 });
 

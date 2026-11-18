@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { BarrasDimensiones } from '../facilitador/ResultadosPage';
-import { PageHeader, Breadcrumb, Button, Field, FilterToolbar, ProgressBar, DataTable, Loading, StatusBadge } from '../../components/ui';
+import { PageHeader, Breadcrumb, Button, Field, FilterToolbar, DataTable, Loading, StatusBadge } from '../../components/ui';
 import type { DataTableColumn } from '../../components/ui';
 import { toast } from '../../components/toast-store';
+import { PorPreguntaPanel } from '../../components/resultados/PorPreguntaPanel';
+import { esCampoOpciones } from '../../components/resultados/resultados.types';
+import type { CampoAgregado } from '../../components/resultados/resultados.types';
 import { formatDimension } from '../../shared/formatDimension';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -37,17 +40,6 @@ interface Individual {
   enviadoEn: string | null;
 }
 
-type CampoOpciones = { campoId: string; etiqueta: string; tipoCampo: string; opciones: { valor: string; etiqueta: string; conteo: number }[]; n: number };
-
-type CampoAgregado =
-  | { campoId: string; etiqueta: string; tipoCampo: string; promedio: number | null; n: number }
-  | CampoOpciones
-  | { campoId: string; etiqueta: string; tipoCampo: string; textos: string[]; n: number };
-
-// "Por pregunta" solo muestra preguntas de opción única/múltiple: las de texto
-// libre pueden traer respuestas muy largas y no encajan en esta cuadrícula.
-const esCampoOpciones = (c: CampoAgregado): c is CampoOpciones => 'opciones' in c;
-
 interface Detalle {
   totalRespuestas: number;
   dimensiones: DimensionesPorCategoria;
@@ -58,7 +50,7 @@ interface Detalle {
 interface Empresa { id: string; nombre: string }
 interface Programa { id: string; nombre: string; empresaId: string }
 
-// RF-28/RN-07: respuestas del diagnóstico de inicio GLOBAL (sin programa).
+// RF-28/RN-07: respuestas del diagnóstico de inicio de TODOS los programas (cada programa tiene su copia).
 // Solo admin — agregado por dimensión, individuales con nombre/email y export.
 // Filtro opcional por empresa/programa según la MATRÍCULA del estudiante.
 export function AdminDiagnosticoGlobalPage() {
@@ -269,51 +261,16 @@ export function AdminDiagnosticoGlobalPage() {
           {/* Desglose por pregunta: solo opción única/múltiple (conteo por opción).
               Las preguntas de texto libre quedan fuera: pueden traer respuestas
               muy largas y no encajan en esta cuadrícula (RF-34). */}
-          {(() => {
-            const camposOpciones = detalle.porCampo.filter(esCampoOpciones);
-            if (camposOpciones.length === 0) return null;
-            return (
-              <div className="section-card home-panel" style={{ marginBottom: 'var(--space-5)' }}>
-                <div className="section-card-header">
-                  <span className="section-card-title">{t('formularios:resultados.por_pregunta')}</span>
-                </div>
-                <div className="section-card-body">
-                  <p style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    {t('formularios:resultados.por_pregunta_hint')}
-                  </p>
-                  <div className="campo-grid">
-                    {camposOpciones.map(campo => (
-                      <div key={campo.campoId} style={{ border: '1px solid var(--color-border)', padding: 'var(--space-3)', minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{campo.etiqueta}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-2)' }}>
-                          {t(`formularios:tipos_campo.${campo.tipoCampo}`)} · {t('formularios:builder.respuestas', { count: campo.n })}
-                        </div>
-                        <div style={{ display: 'grid', gap: 'var(--space-1)' }}>
-                          {campo.opciones.map(op => {
-                            const pct = campo.n > 0 ? Math.round((op.conteo / campo.n) * 100) : 0;
-                            return (
-                              <div key={op.valor} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: '0.78rem' }}>
-                                <span
-                                  title={op.etiqueta}
-                                  style={{ minWidth: 0, flexBasis: '38%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                                >
-                                  {op.etiqueta}
-                                </span>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <ProgressBar value={pct} label={op.etiqueta} />
-                                </div>
-                                <span style={{ minWidth: 52, textAlign: 'right', flexShrink: 0 }}>{op.conteo} ({pct}%)</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+          {detalle.porCampo.some(esCampoOpciones) && (
+            <div className="section-card home-panel" style={{ marginBottom: 'var(--space-5)' }}>
+              <div className="section-card-header">
+                <span className="section-card-title">{t('formularios:resultados.por_pregunta')}</span>
               </div>
-            );
-          })()}
+              <div className="section-card-body">
+                <PorPreguntaPanel campos={detalle.porCampo} soloOpciones />
+              </div>
+            </div>
+          )}
         </>
       )}
     </>

@@ -684,7 +684,7 @@ model CampoFormulario {
 model RespuestaFormulario {
   id                     String              @id @default(uuid())
   plantillaId            String
-  programaId             String? // null → respuesta a una plantilla GLOBAL (ej. diagnóstico de inicio abierto a todo estudiante, RF-28); X → respuesta a un snapshot de programa
+  programaId             String? // snapshot del programa al que responde (la encuesta de inicio también es por programa desde 6752e4e; las respuestas globales antiguas se migraron). null solo en datos heredados
   usuarioRespondienteId  String?
   grupoRespondienteId    String?
   datosRespuestaJson     Json                @default("{}")

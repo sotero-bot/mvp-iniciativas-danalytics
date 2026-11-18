@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
-import { PageHeader, Breadcrumb, Loading, ProgressBar } from '../../components/ui';
+import { PageHeader, Breadcrumb, Loading, ProgressBar, DataTable, Modal, EmptyState, Button } from '../../components/ui';
+import type { DataTableColumn } from '../../components/ui';
+import { PorPreguntaPanel } from '../../components/resultados/PorPreguntaPanel';
+import { agruparPorSeccion } from '../../components/resultados/resultados.types';
+import type { CampoAgregado, RespuestaLegible } from '../../components/resultados/resultados.types';
 import { toast } from '../../components/toast-store';
 import { formatDimension } from '../../shared/formatDimension';
 
@@ -42,11 +46,30 @@ interface Feedback {
   campos: CampoFeedback[];
 }
 
-// RF-33/RF-36: el facilitador ve SOLO agregados (sin individuales) y el
-// feedback es anónimo — el backend nunca envía identificadores.
+// Encuesta de ingreso (HU-05): agregado por pregunta + individuales con nombre.
+interface IndividualEncuesta {
+  usuario: { id: string; nombre: string; email: string | null };
+  enviadoEn: string | null;
+  respuestas: RespuestaLegible[];
+}
+
+interface EncuestaIngreso {
+  totalRespuestas: number;
+  porCampo: CampoAgregado[];
+  individuales: IndividualEncuesta[];
+}
+
+// RF-33/RF-36: el facilitador ve SOLO agregados (sin individuales) del diagnóstico y el
+// feedback es anónimo — el backend nunca envía identificadores. HU-05 DEROGA RF-33 solo
+// para la encuesta de ingreso: ahí ve también el detalle individual con nombre.
 export function FacilitadorResultadosPage() {
   const { id: programaId = '' } = useParams();
-  const { t } = useTranslation(['formularios', 'facilitador', 'common', 'admin']);
+  const { t, i18n } = useTranslation(['formularios', 'facilitador', 'common', 'admin']);
+  const [encuesta, setEncuesta] = useState<EncuestaIngreso | null>(null);
+  const [tab, setTab] = useState<'resumen' | 'individual'>('resumen');
+  const [detalle, setDetalle] = useState<IndividualEncuesta | null>(null);
+  // Idioma para el "o"/"ou" entre los modelos de IA que arma el servidor.
+  const locale = (i18n.language || 'es').slice(0, 2);
   const [diagnostico, setDiagnostico] = useState<Diagnostico | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [loading, setLoading] = useState(false);
@@ -59,16 +82,18 @@ export function FacilitadorResultadosPage() {
     Promise.all([
       fetchWithErrorMapping(`${API_URL}/facilitador/programas/${programaId}/diagnostico/agregado`).then(r => r.json()),
       fetchWithErrorMapping(`${API_URL}/facilitador/programas/${programaId}/feedback/agregado`).then(r => r.json()),
+      fetchWithErrorMapping(`${API_URL}/facilitador/programas/${programaId}/encuesta-inicio?locale=${locale}`).then(r => r.json()),
     ])
-      .then(([diag, fb]) => {
+      .then(([diag, fb, enc]) => {
         if (cancelled) return;
+        setEncuesta(enc);
         setDiagnostico(diag);
         setFeedback(fb);
       })
       .catch((err) => { if (!cancelled) toast.error(translateError(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [programaId]);
+  }, [programaId, locale]);
 
   useEffect(() => {
     fetchWithErrorMapping(`${API_URL}/programas`)
@@ -97,6 +122,58 @@ export function FacilitadorResultadosPage() {
       {loading && <Loading label={t('common:loading')} />}
 
       <div className="home-stack">
+      {encuesta && (
+        <div className="section-card home-panel">
+          <div className="section-card-header">
+            <span className="section-card-title">{t('formularios:resultados.encuesta_ingreso.titulo')}</span>
+            <span className="count-badge">{encuesta.totalRespuestas}</span>
+          </div>
+          <div className="section-card-body">
+            <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginTop: 0 }}>
+              {t('formularios:resultados.encuesta_ingreso.hint')}
+            </p>
+            {encuesta.totalRespuestas === 0 ? (
+              <EmptyState title={t('formularios:resultados.encuesta_ingreso.vacio')} />
+            ) : (
+              <>
+                <div className="tabs" role="tablist">
+                  {(['resumen', 'individual'] as const).map(key => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      id={`tab-encuesta-${key}`}
+                      aria-selected={tab === key}
+                      aria-controls="panel-encuesta"
+                      className="tab"
+                      onClick={() => setTab(key)}
+                    >
+                      {t(`formularios:resultados.encuesta_ingreso.tab_${key === 'resumen' ? 'resumen' : 'individual'}`)}
+                    </button>
+                  ))}
+                </div>
+                <div role="tabpanel" id="panel-encuesta" aria-labelledby={`tab-encuesta-${tab}`}>
+                  {tab === 'resumen' ? (
+                    <>
+                      <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: 'var(--space-3)' }}>
+                        {t('formularios:resultados.encuesta_ingreso.total', { n: encuesta.totalRespuestas })}
+                      </div>
+                      <PorPreguntaPanel campos={encuesta.porCampo} />
+                    </>
+                  ) : (
+                    <DataTable
+                      columns={columnasIndividual(t, setDetalle)}
+                      rows={encuesta.individuales}
+                      rowKey={i => i.usuario.id}
+                    />
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {diagnostico && (
         <div className="section-card home-panel">
           <div className="section-card-header">
@@ -180,8 +257,53 @@ export function FacilitadorResultadosPage() {
         </div>
       )}
       </div>
+
+      <Modal
+        isOpen={detalle !== null}
+        onClose={() => setDetalle(null)}
+        title={detalle?.usuario.nombre}
+        maxWidth={640}
+        footer={<Button variant="secondary" onClick={() => setDetalle(null)}>{t('common:close')}</Button>}
+      >
+        {detalle && agruparPorSeccion(detalle.respuestas).map(grupo => (
+          <section key={grupo.seccion ?? '_'} style={{ marginBottom: 'var(--space-4)' }}>
+            <div style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-accent)', marginBottom: 'var(--space-2)' }}>
+              {grupo.seccion ?? t('formularios:resultados.encuesta_ingreso.sin_seccion')}
+            </div>
+            <dl style={{ margin: 0 }}>
+              {grupo.respuestas.map(r => (
+                <div key={r.campoId} style={{ marginBottom: 'var(--space-2)' }}>
+                  <dt style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>{r.etiqueta}</dt>
+                  <dd style={{ margin: 0, fontSize: '0.88rem', overflowWrap: 'anywhere' }}>{r.valor}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </Modal>
     </>
   );
+}
+
+function columnasIndividual(
+  t: (k: string) => string,
+  abrir: (i: IndividualEncuesta) => void,
+): DataTableColumn<IndividualEncuesta>[] {
+  return [
+    { key: 'nombre', header: t('formularios:resultados.encuesta_ingreso.col_participante'), render: i => i.usuario.nombre },
+    { key: 'email', header: t('formularios:resultados.encuesta_ingreso.col_correo'), render: i => i.usuario.email ?? '—' },
+    { key: 'enviado', header: t('formularios:resultados.encuesta_ingreso.col_enviado'), render: i => (i.enviadoEn ? new Date(i.enviadoEn).toLocaleDateString() : '—') },
+    {
+      key: 'acciones',
+      header: '',
+      align: 'right',
+      render: i => (
+        <button type="button" className="btn-link" onClick={() => abrir(i)}>
+          {t('formularios:resultados.encuesta_ingreso.ver_respuestas')}
+        </button>
+      ),
+    },
+  ];
 }
 
 export function BarrasDimensiones({ dimensiones }: { dimensiones: DimensionAgregada[] }) {

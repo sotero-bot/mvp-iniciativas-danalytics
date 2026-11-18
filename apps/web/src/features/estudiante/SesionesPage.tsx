@@ -79,8 +79,8 @@ const ESTADO_VARIANT: Record<string, StatusVariant> = {
 };
 
 // Vista única del programa para el estudiante: engloba la encuesta de inicio
-// (global, gate), su grupo con los recursos del reto, los formularios del
-// programa y las sesiones. Si la encuesta de inicio (diagnóstico global) no está
+// (copia del programa, gate), su grupo con los recursos del reto, los formularios del
+// programa y las sesiones. Si la encuesta de inicio (diagnóstico del programa) no está
 // enviada, aparece de primera y el resto queda bloqueado hasta completarla.
 export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const { id: programaId = '' } = useParams();
@@ -334,7 +334,7 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   );
 }
 
-// Gate: encuesta de inicio global. Si está pendiente/en progreso se resalta y
+// Gate: encuesta de inicio del programa. Si está pendiente/en progreso se resalta y
 // bloquea el resto; si ya está enviada se muestra como completada (discreta).
 function EncuestaInicioCard({
   encuesta,

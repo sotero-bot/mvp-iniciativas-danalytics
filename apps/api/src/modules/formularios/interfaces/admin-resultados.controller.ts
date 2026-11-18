@@ -98,8 +98,8 @@ export class AdminResultadosController {
     return new StreamableFile(Buffer.from(buffer));
   }
 
-  // Diagnóstico de inicio GLOBAL (RF-28): respuestas de la plantilla global
-  // (programaId=null), no atadas a ningún programa. Con ?export=xlsx → Excel con
+  // Diagnóstico de inicio de TODA la plataforma (RF-28): agrega las respuestas de la
+  // encuesta de inicio de todos los programas (cada programa tiene su copia). Con ?export=xlsx → Excel con
   // 3 hojas: dimensiones (scoring), por pregunta (conteo/promedio/textos) y la
   // matriz individual completa (cada persona × cada pregunta, legible).
   @Get('diagnostico-inicial-global')
