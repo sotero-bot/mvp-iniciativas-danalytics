@@ -557,6 +557,21 @@
       "pendiente": "Pendente",
       "enviada": "Enviada",
       "fallida": "Falhou"
+    },
+    "tipos": {
+      "invitacion_participante": "Convite de participante",
+      "material_disponible": "Material disponível",
+      "diagnostico_habilitado": "Diagnóstico habilitado",
+      "feedback_habilitado": "Feedback habilitado",
+      "observacion_normal": "Observação",
+      "observacion_urgente": "Observação urgente",
+      "invitacion_usuario_cliente": "Convite de usuário cliente",
+      "magic_link": "Link de acesso",
+      "recordatorio_formularios": "Lembrete: formulários pendentes",
+      "recordatorio_seguimiento_reto": "Lembrete: acompanhamento do desafio",
+      "recordatorio_entrega_reto": "Lembrete: entrega do desafio",
+      "aviso_facilitador_reto_proximo": "Aviso: o desafio começa em breve",
+      "aviso_facilitador_reto_iniciado": "Aviso: o desafio começou"
     }
   },
   "import": {

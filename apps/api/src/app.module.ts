@@ -31,6 +31,7 @@ import { ClienteParticipantesController } from './modules/participantes/interfac
 import { FacilitadorObservacionesController } from './modules/observaciones/interfaces/facilitador-observaciones.controller';
 import { AdminObservacionesController } from './modules/observaciones/interfaces/admin-observaciones.controller';
 import { AdminNotificacionesController } from './modules/notificaciones/interfaces/admin-notificaciones.controller';
+import { RecordatoriosService } from './modules/notificaciones/application/recordatorios.service';
 import { InternalJobsController } from './modules/notificaciones/interfaces/internal-jobs.controller';
 import { ActorSesionesController } from './modules/sesiones/interfaces/actor-sesiones.controller';
 import { PendientesEstudianteService } from './modules/sesiones/application/pendientes-estudiante.service';
@@ -226,6 +227,7 @@ import { ObtenerPasosActividadUseCase } from './modules/methodology/application/
     AsistenciaResumenService,
     FichaEstudianteService,
     PendientesEstudianteService,
+    RecordatoriosService,
     MiembrosGrupoService,
     GrupoCierreService,
     UsuarioClienteService,

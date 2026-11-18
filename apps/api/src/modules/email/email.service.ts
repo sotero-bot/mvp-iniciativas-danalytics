@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 
 import { PrismaService } from '../../prisma.service';
 import { AppError } from '../../shared/errors/AppError';
+import { esIdioma } from '../../shared/utils/idioma';
 import { EMAIL_TRANSPORT, EmailTransport } from './transports/email-transport.interface';
 
 type Locale = 'es' | 'pt';
@@ -120,6 +121,202 @@ const MATERIAL_DISPONIBLE_HTML: Record<Locale, (v: MaterialDisponibleVars) => st
   `,
 };
 
+/** HU-06: datos de un recordatorio. Un correo puede agrupar varios programas del mismo destinatario. */
+export interface RecordatorioProgramaVars {
+  programaId: string;
+  programaNombre: string;
+  formularios?: { plantillaId: string; nombre: string; tipoFormulario: string }[];
+  faltantes?: ('presentacion' | 'bitacora' | 'plantillaProyecto')[];
+  sesionNumero?: number;
+  diasRestantes?: number;
+}
+export interface RecordatorioVars {
+  nombreUsuario: string;
+  programas: RecordatorioProgramaVars[];
+}
+export interface RecordatorioRefs {
+  usuarioId: string;
+  programaId?: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// HU-06: plantillas de recordatorios y avisos (es/pt). Un correo por destinatario y tipo; el
+// enlace directo se construye con APP_BASE_URL.
+// ---------------------------------------------------------------------------------------------
+
+type TipoRecordatorio = Extract<
+  TipoNotificacion,
+  | 'recordatorio_formularios'
+  | 'recordatorio_seguimiento_reto'
+  | 'recordatorio_entrega_reto'
+  | 'aviso_facilitador_reto_proximo'
+  | 'aviso_facilitador_reto_iniciado'
+>;
+
+const TIPOS_RECORDATORIO: readonly string[] = [
+  'recordatorio_formularios',
+  'recordatorio_seguimiento_reto',
+  'recordatorio_entrega_reto',
+  'aviso_facilitador_reto_proximo',
+  'aviso_facilitador_reto_iniciado',
+];
+
+function esTipoRecordatorio(tipo: string): tipo is TipoRecordatorio {
+  return TIPOS_RECORDATORIO.includes(tipo);
+}
+
+interface CopiaRecordatorio {
+  /** `programas`: nombres de los programas del correo ya unidos ("A, B"). */
+  asunto: (programas: string, n: number, v: RecordatorioVars) => string;
+  intro: (programas: string, n: number, v: RecordatorioVars) => string;
+  cta: string;
+}
+
+const COPIA: Record<TipoRecordatorio, Record<Locale, CopiaRecordatorio>> = {
+  recordatorio_formularios: {
+    es: {
+      asunto: (p, n) => (n === 1 ? `Tienes formularios pendientes — ${p}` : 'Tienes formularios pendientes'),
+      intro: () => 'Tienes formularios por completar. Estos son los que aún están pendientes:',
+      cta: 'Completar formularios',
+    },
+    pt: {
+      asunto: (p, n) => (n === 1 ? `Você tem formulários pendentes — ${p}` : 'Você tem formulários pendentes'),
+      intro: () => 'Você tem formulários para preencher. Estes são os que ainda estão pendentes:',
+      cta: 'Preencher formulários',
+    },
+  },
+  recordatorio_seguimiento_reto: {
+    es: {
+      asunto: (p, n) => (n === 1 ? `Seguimiento del reto IA — ${p}` : 'Seguimiento del reto IA'),
+      intro: () => 'Tu grupo está en la fase del reto IA y todavía no ha completado la entrega. Esto es lo que falta:',
+      cta: 'Ir a mi grupo',
+    },
+    pt: {
+      asunto: (p, n) => (n === 1 ? `Acompanhamento do desafio IA — ${p}` : 'Acompanhamento do desafio IA'),
+      intro: () => 'Seu grupo está na fase do desafio IA e ainda não concluiu a entrega. Isto é o que falta:',
+      cta: 'Ir para o meu grupo',
+    },
+  },
+  recordatorio_entrega_reto: {
+    es: {
+      asunto: (p, n) => (n === 1 ? `Sube el material para cerrar el reto — ${p}` : 'Sube el material para cerrar el reto'),
+      intro: () => 'Ya puedes entregar el reto. Para cerrarlo falta subir:',
+      cta: 'Subir el material',
+    },
+    pt: {
+      asunto: (p, n) => (n === 1 ? `Envie o material para encerrar o desafio — ${p}` : 'Envie o material para encerrar o desafio'),
+      intro: () => 'Você já pode entregar o desafio. Para encerrá-lo falta enviar:',
+      cta: 'Enviar o material',
+    },
+  },
+  aviso_facilitador_reto_proximo: {
+    es: {
+      asunto: (p) => `El reto IA empieza pronto — ${p}`,
+      intro: (p, _n, v) => {
+        const d = v.programas[0]?.diasRestantes;
+        const s = v.programas[0]?.sesionNumero;
+        const cuando = d === undefined ? 'pronto' : d === 0 ? 'hoy' : `en ${d} día${d === 1 ? '' : 's'}`;
+        const sesion = s === undefined ? '' : ` (sesión ${s})`;
+        return `El reto IA de ${escapeHtml(p)} empieza ${cuando}${sesion} y todavía faltan grupos por conformar. Crea los grupos para que los estudiantes puedan trabajar en el reto.`;
+      },
+      cta: 'Crear grupos',
+    },
+    pt: {
+      asunto: (p) => `O desafio IA começa em breve — ${p}`,
+      intro: (p, _n, v) => {
+        const d = v.programas[0]?.diasRestantes;
+        const s = v.programas[0]?.sesionNumero;
+        const cuando = d === undefined ? 'em breve' : d === 0 ? 'hoje' : `em ${d} dia${d === 1 ? '' : 's'}`;
+        const sesion = s === undefined ? '' : ` (sessão ${s})`;
+        return `O desafio IA de ${escapeHtml(p)} começa ${cuando}${sesion} e ainda faltam grupos a formar. Crie os grupos para que os estudantes possam trabalhar no desafio.`;
+      },
+      cta: 'Criar grupos',
+    },
+  },
+  aviso_facilitador_reto_iniciado: {
+    es: {
+      asunto: (p) => `El reto IA ha empezado — ${p}`,
+      intro: (p) => `El reto IA de ${escapeHtml(p)} ya está habilitado. Ya puedes resolver las dudas de los grupos sobre las plantillas (Plantilla proyecto IA y Bitácora).`,
+      cta: 'Ir al reto',
+    },
+    pt: {
+      asunto: (p) => `O desafio IA começou — ${p}`,
+      intro: (p) => `O desafio IA de ${escapeHtml(p)} já está habilitado. Você já pode esclarecer as dúvidas dos grupos sobre os modelos (Modelo do projeto IA e Diário de bordo).`,
+      cta: 'Ir para o desafio',
+    },
+  },
+};
+
+const ENTREGABLES: Record<Locale, Record<'presentacion' | 'bitacora' | 'plantillaProyecto', string>> = {
+  es: { presentacion: 'Presentación final', bitacora: 'Bitácora', plantillaProyecto: 'Plantilla proyecto IA' },
+  pt: { presentacion: 'Apresentação final', bitacora: 'Diário de bordo', plantillaProyecto: 'Modelo do projeto' },
+};
+
+const SALUDO: Record<Locale, string> = { es: 'Hola', pt: 'Olá' };
+const PIE: Record<Locale, string> = {
+  es: 'Recibes este correo automático porque participas en un programa de Danalytics.',
+  pt: 'Você recebe este e-mail automático porque participa de um programa da Danalytics.',
+};
+
+function baseUrl(): string {
+  return (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+}
+
+/** Enlace directo según el tipo: a la página concreta si hay un solo programa; al listado si no. */
+function enlaceRecordatorio(tipo: TipoRecordatorio, v: RecordatorioVars): string {
+  const unico = v.programas.length === 1 ? v.programas[0].programaId : null;
+  const base = baseUrl();
+  switch (tipo) {
+    case 'recordatorio_formularios':
+      return unico ? `${base}/estudiante/programas/${unico}/pendientes` : `${base}/estudiante/programas`;
+    case 'recordatorio_seguimiento_reto':
+    case 'recordatorio_entrega_reto':
+      return unico ? `${base}/estudiante/programas/${unico}/grupo` : `${base}/estudiante/programas`;
+    case 'aviso_facilitador_reto_proximo':
+      return unico ? `${base}/facilitador/programas/${unico}/grupos` : `${base}/facilitador/programas`;
+    case 'aviso_facilitador_reto_iniciado':
+      return unico ? `${base}/facilitador/programas/${unico}/reto` : `${base}/facilitador/programas`;
+  }
+}
+
+function renderRecordatorio(tipo: TipoRecordatorio, locale: Locale, v: RecordatorioVars): { subject: string; html: string } {
+  const copia = COPIA[tipo][locale] ?? COPIA[tipo].es;
+  const nombres = v.programas.map((p) => p.programaNombre).join(', ');
+  const n = v.programas.length;
+  const base = baseUrl();
+
+  const detalle = v.programas
+    .map((p) => {
+      const items: string[] = [];
+      for (const f of p.formularios ?? []) {
+        items.push(`<a href="${base}/estudiante/formularios/${encodeURIComponent(f.plantillaId)}">${escapeHtml(f.nombre)}</a>`);
+      }
+      for (const k of p.faltantes ?? []) items.push(escapeHtml((ENTREGABLES[locale] ?? ENTREGABLES.es)[k]));
+      // Los avisos al facilitador ya nombran el programa en la introducción.
+      if (tipo.startsWith('aviso_')) return '';
+      const lista = items.length ? `<ul style="margin:4px 0 12px;padding-left:20px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '';
+      return `<p style="margin:12px 0 0"><strong>${escapeHtml(p.programaNombre)}</strong></p>${lista}`;
+    })
+    .join('');
+
+  // La intro de los avisos ya lleva el programa (HTML escapado dentro de la copia); la del resto no.
+  const intro = copia.intro(nombres, n, v);
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111">
+      <h2 style="margin:0 0 16px">${SALUDO[locale] ?? SALUDO.es}, ${escapeHtml(v.nombreUsuario)}</h2>
+      <p>${intro}</p>
+      ${detalle}
+      <p style="margin:24px 0">
+        <a href="${enlaceRecordatorio(tipo, v)}" style="display:inline-block;padding:12px 24px;background:#2563eb;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
+          ${copia.cta}
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:14px">${PIE[locale] ?? PIE.es}</p>
+    </div>
+  `;
+  return { subject: copia.asunto(nombres, n, v), html };
+}
+
 interface SendParams {
   tipo: TipoNotificacion;
   to: string;
@@ -198,6 +395,35 @@ export class EmailService {
     await this.send({ tipo: TipoNotificacion.material_disponible, to, subject, html, ...refs });
   }
 
+  // ---- HU-06: recordatorios y avisos (cron diario) ----
+
+  async sendRecordatorioFormularios(to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs): Promise<void> {
+    await this.sendRecordatorio('recordatorio_formularios', to, locale, vars, refs);
+  }
+
+  async sendRecordatorioSeguimientoReto(to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs): Promise<void> {
+    await this.sendRecordatorio('recordatorio_seguimiento_reto', to, locale, vars, refs);
+  }
+
+  async sendRecordatorioEntregaReto(to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs): Promise<void> {
+    await this.sendRecordatorio('recordatorio_entrega_reto', to, locale, vars, refs);
+  }
+
+  async sendAvisoRetoProximo(to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs): Promise<void> {
+    await this.sendRecordatorio('aviso_facilitador_reto_proximo', to, locale, vars, refs);
+  }
+
+  async sendAvisoRetoIniciado(to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs): Promise<void> {
+    await this.sendRecordatorio('aviso_facilitador_reto_iniciado', to, locale, vars, refs);
+  }
+
+  private async sendRecordatorio(
+    tipo: TipoRecordatorio, to: string, locale: Locale, vars: RecordatorioVars, refs: RecordatorioRefs,
+  ): Promise<void> {
+    const { subject, html } = renderRecordatorio(tipo, locale, vars);
+    await this.send({ tipo, to, subject, html, usuarioId: refs.usuarioId, programaId: refs.programaId });
+  }
+
   /**
    * RNF-12 "reenvío manual": reconstruye el email desde los soft-refs de
    * `NotificacionEmail` (sin columnas nuevas) y reintenta sobre la MISMA fila
@@ -221,6 +447,28 @@ export class EmailService {
         tipo: observacion.tipo,
         urgencia: observacion.urgencia,
         texto: observacion.texto,
+      });
+      await this.resendRaw(row.id, row.destinatario, subject, html);
+      return;
+    }
+
+    if (esTipoRecordatorio(row.tipo)) {
+      if (!row.usuarioId) {
+        throw new AppError('VALIDATION_ERROR', { message: 'La notificación no tiene usuarioId asociado' });
+      }
+      const usuario = await this.prisma.usuario.findUnique({
+        where: { id: row.usuarioId },
+        select: { nombre: true, idioma: true },
+      });
+      if (!usuario) throw new AppError('USUARIO_NOT_FOUND');
+      const programa = row.programaId
+        ? await this.prisma.programa.findUnique({ where: { id: row.programaId }, select: { id: true, nombre: true } })
+        : null;
+      // Los detalles (formularios / entregables que faltaban) no se guardan en la bitácora: el
+      // reenvío manual reconstruye un correo genérico con el enlace directo.
+      const { subject, html } = renderRecordatorio(row.tipo, esIdioma(usuario.idioma) ? usuario.idioma : 'es', {
+        nombreUsuario: usuario.nombre,
+        programas: programa ? [{ programaId: programa.id, programaNombre: programa.nombre }] : [],
       });
       await this.resendRaw(row.id, row.destinatario, subject, html);
       return;

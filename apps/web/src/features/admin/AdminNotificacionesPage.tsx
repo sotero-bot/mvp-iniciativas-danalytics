@@ -9,7 +9,16 @@ const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 const ESTADOS = ['pendiente', 'enviada', 'fallida'] as const;
 // Solo estos tipos admiten reenvío hoy (el backend responde VALIDATION_ERROR para el resto).
-const REENVIABLES = new Set(['observacion_normal', 'observacion_urgente']);
+// HU-06: los 5 recordatorios/avisos se reenvían reconstruyéndolos desde usuarioId/programaId.
+const REENVIABLES = new Set([
+  'observacion_normal',
+  'observacion_urgente',
+  'recordatorio_formularios',
+  'recordatorio_seguimiento_reto',
+  'recordatorio_entrega_reto',
+  'aviso_facilitador_reto_proximo',
+  'aviso_facilitador_reto_iniciado',
+]);
 
 interface Notificacion {
   id: string;
@@ -71,7 +80,7 @@ export function AdminNotificacionesPage() {
     {
       key: 'tipo',
       header: t('admin:notificaciones.tipo'),
-      render: n => n.tipo,
+      render: n => t(`admin:notificaciones.tipos.${n.tipo}`, { defaultValue: n.tipo }),
     },
     {
       key: 'destinatario',

@@ -274,6 +274,7 @@ model Usuario {
   updatedAt              DateTime                 @updatedAt
   estado                 String                   @default("activo")
   activo                 Boolean                  @default(true)
+  idioma                 String? // HU-24: 'es' | 'pt' — idioma de los correos; null → 'es'
   // DEPRECADO (HU-14): texto libre migrado a areaId. Se elimina tras confirmar el backfill.
   area                   String?
   areaId                 String?
@@ -559,6 +560,12 @@ enum TipoNotificacion {
   observacion_urgente
   invitacion_usuario_cliente
   magic_link
+  // HU-06: recordatorios y avisos automáticos (cron diario /internal/jobs/recordatorios)
+  recordatorio_formularios
+  recordatorio_seguimiento_reto
+  recordatorio_entrega_reto
+  aviso_facilitador_reto_proximo
+  aviso_facilitador_reto_iniciado
 }
 
 enum EstadoEnvio {

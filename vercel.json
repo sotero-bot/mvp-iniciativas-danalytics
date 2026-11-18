@@ -16,6 +16,10 @@
         {
             "path": "/api/internal/jobs/material-disponible",
             "schedule": "0 8 * * *"
+        },
+        {
+            "path": "/api/internal/jobs/recordatorios",
+            "schedule": "0 13 * * *"
         }
     ]
 }
