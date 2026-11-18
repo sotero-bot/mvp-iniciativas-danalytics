@@ -71,6 +71,7 @@ export interface Sesion {
   urlPresentacion: string | null;
   presentacionArchivoKey: string | null;
   urlGrabacion: string | null;
+  urlRecursos: string | null; // HU-10
   materialDesbloqueoEn: string | null;
   estado: 'pendiente' | 'completada';
 }

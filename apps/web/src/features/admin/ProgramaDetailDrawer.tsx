@@ -312,6 +312,11 @@ export function ProgramaDetailDrawer({
                             </StatusBadge>
                           </div>
                         )}
+                        {s.urlRecursos && (
+                          <div style={{ marginTop: 4 }}>
+                            <StatusBadge variant="info">{t('common:recursos.con_recursos')}</StatusBadge>
+                          </div>
+                        )}
                       </td>
                       <td>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>

@@ -28,6 +28,7 @@ import { S3Service } from '../../storage/S3Service';
 import { MagicLinkService } from '../../auth/application/magic-link.service';
 import { JwtAuthGuard, RolesGuard, Roles } from '../../auth/guards';
 import { AppError } from '../../../shared/errors/AppError';
+import { validarUrlHttp } from '../../../shared/utils/url-externa';
 import { TranslationService } from '../../translation/translation.service';
 import {
   PROGRAMA_TRANS_FIELDS,
@@ -92,6 +93,7 @@ interface CreateSesionDto {
   urlPresentacion?: string | null;
   presentacionArchivoKey?: string | null;
   urlGrabacion?: string | null;
+  urlRecursos?: string | null; // HU-10: carpeta Drive/SharePoint/OneDrive
   materialDesbloqueoEn?: string | null;
 }
 
@@ -182,6 +184,7 @@ const SESION_SELECT = {
   urlPresentacion: true,
   presentacionArchivoKey: true,
   urlGrabacion: true,
+  urlRecursos: true,
   materialDesbloqueoEn: true,
   estado: true,
   createdAt: true,
@@ -610,6 +613,10 @@ export class AdminProgramasController {
         message: `El programa está configurado para ${programa.totalSesionesEsperadas} sesiones.`,
       });
     }
+    // HU-10: los tres enlaces se validan (solo http/https) antes de tocar la BD.
+    const urlPresentacion = validarUrlHttp(body.urlPresentacion, 'urlPresentacion');
+    const urlGrabacion = validarUrlHttp(body.urlGrabacion, 'urlGrabacion');
+    const urlRecursos = validarUrlHttp(body.urlRecursos, 'urlRecursos');
     const fechaProgramada = new Date(body.fechaProgramada);
     await this.assertSesionSchedule(programa, fechaProgramada);
     try {
@@ -622,9 +629,10 @@ export class AdminProgramasController {
           descripcion: body.descripcion ?? null,
           fechaProgramada,
           materialArchivoKey: body.materialArchivoKey ?? null,
-          urlPresentacion: body.urlPresentacion ?? null,
+          urlPresentacion,
           presentacionArchivoKey: body.presentacionArchivoKey ?? null,
-          urlGrabacion: body.urlGrabacion ?? null,
+          urlGrabacion,
+          urlRecursos,
           // RF-09/RN-05: si no se envía explícito, se calcula automáticamente
           // (00:01 del día siguiente a fechaProgramada, en la timezone del programa).
           materialDesbloqueoEn: body.materialDesbloqueoEn
@@ -675,9 +683,10 @@ export class AdminProgramasController {
       data.fechaProgramada = fechaProgramada;
     }
     if (body.materialArchivoKey !== undefined) data.materialArchivoKey = body.materialArchivoKey ?? null;
-    if (body.urlPresentacion !== undefined) data.urlPresentacion = body.urlPresentacion ?? null;
+    if (body.urlPresentacion !== undefined) data.urlPresentacion = validarUrlHttp(body.urlPresentacion, 'urlPresentacion');
     if (body.presentacionArchivoKey !== undefined) data.presentacionArchivoKey = body.presentacionArchivoKey ?? null;
-    if (body.urlGrabacion !== undefined) data.urlGrabacion = body.urlGrabacion ?? null;
+    if (body.urlGrabacion !== undefined) data.urlGrabacion = validarUrlHttp(body.urlGrabacion, 'urlGrabacion');
+    if (body.urlRecursos !== undefined) data.urlRecursos = validarUrlHttp(body.urlRecursos, 'urlRecursos');
     if (body.materialDesbloqueoEn !== undefined) {
       data.materialDesbloqueoEn = body.materialDesbloqueoEn ? new Date(body.materialDesbloqueoEn) : null;
     } else if (body.fechaProgramada !== undefined) {

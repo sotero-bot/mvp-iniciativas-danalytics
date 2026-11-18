@@ -133,6 +133,13 @@
     "created_at": "Creado",
     "updated_at": "Actualizado"
   },
+  "recursos": {
+    "abrir_drive": "Abrir carpeta en Drive",
+    "abrir_sharepoint": "Abrir carpeta en SharePoint",
+    "abrir_onedrive": "Abrir carpeta en OneDrive",
+    "abrir_recursos": "Abrir carpeta de recursos",
+    "con_recursos": "Con carpeta de recursos"
+  },
   "validation": {
     "required_field": "Este campo es obligatorio.",
     "invalid_email": "Email no válido.",

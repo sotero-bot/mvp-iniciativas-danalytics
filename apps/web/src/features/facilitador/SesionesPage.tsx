@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { EnlaceRecursos } from '../../components/EnlaceRecursos';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { Breadcrumb, PageHeader, Button, Loading, EmptyState, Alert, StatusBadge } from '../../components/ui';
@@ -16,6 +17,7 @@ interface Sesion {
   urlPresentacion: string | null;
   presentacionArchivoUrl: string | null;
   urlGrabacion: string | null;
+  urlRecursos: string | null; // HU-10
   timezone: string;
   bloqueada: boolean;
 }
@@ -215,6 +217,8 @@ export function FacilitadorSesionesPage() {
                   ) : (
                     <span />
                   )}
+                  {/* HU-10: carpeta de recursos (Drive/SharePoint/OneDrive), mismo bloqueo que la presentación. */}
+                  {s.urlRecursos ? <EnlaceRecursos url={s.urlRecursos} /> : <span />}
                 </div>
               )}
             </div>

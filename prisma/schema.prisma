@@ -410,6 +410,7 @@ model Sesion {
   urlPresentacion      String?
   presentacionArchivoKey String?
   urlGrabacion         String?
+  urlRecursos          String? // HU-10: carpeta compartida (Drive/SharePoint/OneDrive), adicional a la presentación
   materialDesbloqueoEn DateTime?
   observacionGeneral   String?                  @db.Text
   estado               EstadoSesion             @default(pendiente)

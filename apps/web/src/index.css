@@ -2254,7 +2254,7 @@ a.home-prog-card:hover {
    presencia de cada acción varíe. */
 .sesion-actions-grid {
   display: grid;
-  grid-template-columns: minmax(150px, 190px) minmax(170px, 220px) minmax(140px, 180px);
+  grid-template-columns: minmax(150px, 190px) minmax(170px, 220px) minmax(140px, 180px) minmax(170px, 220px);
   gap: var(--space-2);
 }
 

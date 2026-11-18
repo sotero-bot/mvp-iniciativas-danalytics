@@ -6,6 +6,7 @@ import { ActorScopeService } from '../../auth/scoping/actor-scope.service';
 import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../../auth/guards';
 import type { AuthUser } from '../../auth/guards';
 import { AppError } from '../../../shared/errors/AppError';
+import { validarUrlHttp } from '../../../shared/utils/url-externa';
 import { ENTREGA_SELECT, entregaCompleta } from '../../grupos/application/entrega-grupo';
 import { derivarFasePrograma } from '../../programas/application/fase-programa';
 import { retosGrupoSelect, retosParaEstudiante, retosParaFacilitador } from '../../grupos/application/retos-entregados';
@@ -27,6 +28,7 @@ const SESION_SELECT = {
   urlPresentacion: true,
   presentacionArchivoKey: true,
   urlGrabacion: true,
+  urlRecursos: true,
   materialDesbloqueoEn: true,
   estado: true,
 };
@@ -257,6 +259,8 @@ export class ActorSesionesController {
           urlPresentacion: bloqueada ? null : s.urlPresentacion,
           presentacionArchivoUrl,
           urlGrabacion: bloqueada ? null : s.urlGrabacion,
+          // HU-10: la carpeta de recursos sigue el mismo bloqueo que la presentación.
+          urlRecursos: bloqueada ? null : s.urlRecursos,
           bloqueada,
           desbloqueaEn: this.desbloqueoEn(s, actor.role).toISOString(),
         };
@@ -292,6 +296,7 @@ export class ActorSesionesController {
               urlPresentacion: true,
               presentacionArchivoKey: true,
               urlGrabacion: true,
+              urlRecursos: true,
             },
             orderBy: { numeroSesion: 'asc' },
           },
@@ -375,7 +380,7 @@ export class ActorSesionesController {
             numeroSesion: s.numeroSesion,
             titulo: s.titulo,
             fechaProgramada: s.fechaProgramada,
-            tieneRecursos: !!(s.urlPresentacion || s.presentacionArchivoKey || s.urlGrabacion),
+            tieneRecursos: !!(s.urlPresentacion || s.presentacionArchivoKey || s.urlGrabacion || s.urlRecursos),
           };
         }
       }
@@ -438,6 +443,7 @@ export class ActorSesionesController {
       urlPresentacion: sesion.urlPresentacion,
       presentacionArchivoUrl,
       urlGrabacion: sesion.urlGrabacion,
+      urlRecursos: sesion.urlRecursos,
     };
   }
 
@@ -458,7 +464,7 @@ export class ActorSesionesController {
     if (!sesion) throw new AppError('SESION_NOT_FOUND');
     await this.scope.assertProgramaEditable(this.prisma, actor, sesion.programaId);
     if (sesion.fechaProgramada.getTime() > Date.now()) throw new AppError('SESION_FUTURA');
-    const url = body?.urlGrabacion?.trim() || null;
+    const url = validarUrlHttp(body?.urlGrabacion, 'urlGrabacion'); // HU-10
     await this.prisma.sesion.update({ where: { id: sesionId }, data: { urlGrabacion: url } });
     return { id: sesionId, urlGrabacion: url };
   }

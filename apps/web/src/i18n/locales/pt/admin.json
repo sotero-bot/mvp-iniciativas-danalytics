@@ -247,6 +247,9 @@
     "sesiones": {
       "empty": "Ainda não há sessões. Adicione a primeira para começar.",
       "sin_grabacion": "Sem gravação",
+      "recursos_titulo": "Pasta de recursos",
+      "url_recursos": "Link da pasta",
+      "url_recursos_hint": "Google Drive, SharePoint ou OneDrive com prompts, Excel e material da sessão.",
       "columns": {
         "titulo": "Título",
         "fecha": "Data programada",

@@ -7,6 +7,7 @@ import 'reflect-metadata';
 
 import { ActorSesionesController } from '../../apps/api/src/modules/sesiones/interfaces/actor-sesiones.controller';
 import { ROLES_KEY } from '../../apps/api/src/modules/auth/guards';
+import { PendientesEstudianteService } from '../../apps/api/src/modules/sesiones/application/pendientes-estudiante.service';
 
 const FACILITADOR = { sub: 'f1', userId: 'f1', role: 'facilitador' as const, empresaId: null };
 const ESTUDIANTE = { sub: 'e1', userId: 'e1', role: 'estudiante' as const, empresaId: null };
@@ -222,5 +223,130 @@ describe('ActorSesionesController.listSesiones', () => {
       urlPresentacion: 'https://slides',
       urlGrabacion: 'https://vid',
     });
+  });
+});
+
+describe('HU-10 — urlRecursos sigue el mismo bloqueo que la presentación', () => {
+  const sesion = (fechaProgramada: Date) => ({
+    id: 's1',
+    fechaProgramada,
+    materialDesbloqueoEn: null,
+    urlPresentacion: 'https://slides',
+    urlGrabacion: 'https://vid',
+    urlRecursos: 'https://drive.google.com/drive/folders/abc',
+  });
+
+  it('estudiante: urlRecursos null antes de +24 h (sesión futura y sesión de hace 1 h)', async () => {
+    const { controller, prismaMock } = buildController();
+    prismaMock.sesion.findMany.mockResolvedValue([
+      sesion(new Date(Date.now() + 86_400_000)),
+      sesion(new Date(Date.now() - 3_600_000)),
+    ]);
+    const result = await controller.listSesiones('p1', ESTUDIANTE);
+    expect(result[0]).toMatchObject({ bloqueada: true, urlRecursos: null });
+    expect(result[1]).toMatchObject({ bloqueada: true, urlRecursos: null });
+  });
+
+  it('estudiante: urlRecursos visible pasadas 24 h', async () => {
+    const { controller, prismaMock } = buildController();
+    prismaMock.sesion.findMany.mockResolvedValue([sesion(new Date(Date.now() - 2 * 86_400_000))]);
+    const result = await controller.listSesiones('p1', ESTUDIANTE);
+    expect(result[0]).toMatchObject({
+      bloqueada: false,
+      urlRecursos: 'https://drive.google.com/drive/folders/abc',
+    });
+  });
+
+  it('facilitador: oculta a más de 7 días y visible desde 5 días antes', async () => {
+    const { controller, prismaMock } = buildController();
+    prismaMock.sesion.findMany.mockResolvedValue([
+      sesion(new Date(Date.now() + 8 * 86_400_000)),
+      sesion(new Date(Date.now() + 5 * 86_400_000)),
+    ]);
+    const result = await controller.listSesiones('p1', FACILITADOR);
+    expect(result[0]).toMatchObject({ bloqueada: true, urlRecursos: null });
+    expect(result[1]).toMatchObject({ bloqueada: false, urlRecursos: 'https://drive.google.com/drive/folders/abc' });
+  });
+
+  it('el select de sesiones incluye urlRecursos', async () => {
+    const { controller, prismaMock } = buildController();
+    await controller.listSesiones('p1', ESTUDIANTE);
+    expect(prismaMock.sesion.findMany.mock.calls[0][0].select.urlRecursos).toBe(true);
+  });
+
+  it('getMaterial devuelve urlRecursos desbloqueada y lanza SESION_BLOQUEADA si no', async () => {
+    const ok = buildController({ urlRecursos: 'https://acme.sharepoint.com/x' });
+    expect((await ok.controller.getMaterial('s1', ESTUDIANTE)).urlRecursos).toBe('https://acme.sharepoint.com/x');
+    const bloq = buildController({ fechaProgramada: new Date(Date.now() + 86_400_000) });
+    await expect(bloq.controller.getMaterial('s1', ESTUDIANTE)).rejects.toMatchObject({ code: 'SESION_BLOQUEADA' });
+  });
+
+  it('resumenEstudiante: una sesión solo con urlRecursos cuenta como tieneRecursos', async () => {
+    const mk = (urlRecursos: string | null) => ({
+      id: 'p1',
+      nombre: 'P',
+      timezone: 'UTC',
+      totalSesionesEsperadas: null,
+      bitacoraHabilitadaEn: null,
+      presentacionDesdeSesion: null,
+      empresa: { id: 'e', nombre: 'E' },
+      sesiones: [
+        {
+          numeroSesion: 1,
+          titulo: 'S1',
+          fechaProgramada: new Date(Date.now() + 86_400_000),
+          urlPresentacion: null,
+          presentacionArchivoKey: null,
+          urlGrabacion: null,
+          urlRecursos,
+        },
+      ],
+      grupos: [],
+    });
+    const run = async (url: string | null) => {
+      const prismaMock = {
+        programa: { findMany: vi.fn().mockResolvedValue([mk(url)]) },
+        plantillaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
+        participantePrograma: { findMany: vi.fn().mockResolvedValue([]) },
+      };
+      const scopeStub = { programaScope: vi.fn().mockReturnValue({}), graciaVencida: vi.fn().mockReturnValue(false) };
+      const pendientes = new PendientesEstudianteService(prismaMock as any, scopeStub as any);
+      const c = new ActorSesionesController(prismaMock as any, scopeStub as any, {} as any, pendientes);
+      return { r: await c.resumenEstudiante(ESTUDIANTE), prismaMock };
+    };
+    const con = await run('https://1drv.ms/f/abc');
+    expect(con.r.proximaSesion?.tieneRecursos).toBe(true);
+    expect(con.prismaMock.programa.findMany.mock.calls[0][0].select.sesiones.select.urlRecursos).toBe(true);
+    expect((await run(null)).r.proximaSesion?.tieneRecursos).toBe(false);
+  });
+});
+
+describe('HU-10 — PATCH facilitador/sesiones/:id/grabacion valida la URL', () => {
+  function build() {
+    const prismaMock = {
+      sesion: {
+        findUnique: vi.fn().mockResolvedValue({ id: 's1', programaId: 'p1', fechaProgramada: new Date('2020-01-01') }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    const scopeStub = { assertProgramaEditable: vi.fn().mockResolvedValue(undefined) };
+    return { controller: new ActorSesionesController(prismaMock as any, scopeStub as any, {} as any), prismaMock };
+  }
+
+  it('rechaza javascript: con URL_INVALIDA y no escribe', async () => {
+    const { controller, prismaMock } = build();
+    await expect(controller.subirGrabacion('s1', { urlGrabacion: 'javascript:alert(1)' }, FACILITADOR)).rejects.toMatchObject({
+      code: 'URL_INVALIDA',
+      details: { campo: 'urlGrabacion' },
+    });
+    expect(prismaMock.sesion.update).not.toHaveBeenCalled();
+  });
+
+  it('guarda https recortada y vacío como null', async () => {
+    const { controller, prismaMock } = build();
+    await controller.subirGrabacion('s1', { urlGrabacion: ' https://youtu.be/x ' }, FACILITADOR);
+    expect(prismaMock.sesion.update).toHaveBeenLastCalledWith({ where: { id: 's1' }, data: { urlGrabacion: 'https://youtu.be/x' } });
+    await controller.subirGrabacion('s1', { urlGrabacion: '  ' }, FACILITADOR);
+    expect(prismaMock.sesion.update).toHaveBeenLastCalledWith({ where: { id: 's1' }, data: { urlGrabacion: null } });
   });
 });

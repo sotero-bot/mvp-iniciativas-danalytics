@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { Modal, Field, InfoTooltip } from '../../components/ui';
 import { toast } from '../../components/toast-store';
+import { esUrlHttpValida, normalizarUrlHttp } from '../../shared/urlExterna';
 import type { Sesion } from './programas.types';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -49,6 +50,7 @@ export function SesionFormModal({
     fechaProgramada: editing?.fechaProgramada ? editing.fechaProgramada.slice(0, 16) : '',
     urlPresentacion: editing?.urlPresentacion ?? '',
     urlGrabacion: editing?.urlGrabacion ?? '',
+    urlRecursos: editing?.urlRecursos ?? '', // HU-10
     estado: editing?.estado ?? 'pendiente' as const,
     tituloPt: '',
     descripcionPt: '',
@@ -153,8 +155,15 @@ export function SesionFormModal({
     fontSize: '0.8rem',
   });
 
+  // HU-10: validación inmediata de los tres enlaces (el servidor revalida). Solo http(s).
+  const urlError = (valor: string) => (esUrlHttpValida(valor) ? undefined : t('errors:URL_INVALIDA'));
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if ([form.urlPresentacion, form.urlGrabacion, form.urlRecursos].some(v => !esUrlHttpValida(v))) {
+      toast.error(t('errors:URL_INVALIDA'));
+      return;
+    }
     // La presentación es obligatoria pero satisfacible con enlace O archivo (uno basta):
     // hay enlace, un archivo pendiente de subir, o una key ya persistida.
     if (!form.urlPresentacion.trim() && !archivo && !presentacionArchivoKey) {
@@ -168,9 +177,10 @@ export function SesionFormModal({
         titulo: form.titulo,
         descripcion: form.descripcion || null,
         fechaProgramada: form.fechaProgramada ? new Date(form.fechaProgramada).toISOString() : null,
-        urlPresentacion: form.urlPresentacion || null,
+        urlPresentacion: normalizarUrlHttp(form.urlPresentacion),
         presentacionArchivoKey,
-        urlGrabacion: form.urlGrabacion || null,
+        urlGrabacion: normalizarUrlHttp(form.urlGrabacion),
+        urlRecursos: normalizarUrlHttp(form.urlRecursos),
         estado: form.estado,
       };
       // Se guarda primero la sesión (POST/PATCH) para tener su id; la presign de la
@@ -250,7 +260,7 @@ export function SesionFormModal({
       isOpen
       onClose={onClose}
       title={editing ? t('admin:programas.sesiones.modal.title_edit') : t('admin:programas.sesiones.modal.title_create')}
-      maxWidth={520}
+      maxWidth={720}
     >
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', gap: 4 }}>
@@ -347,6 +357,7 @@ export function SesionFormModal({
             </div>
             <Field
               label={<>{t('admin:programas.sesiones.fields.url_presentacion')}<InfoTooltip label={t('admin:programas.sesiones.fields.url_presentacion_hint')} /></>}
+              error={urlError(form.urlPresentacion)}
             >
               <input
                 className="input"
@@ -430,6 +441,24 @@ export function SesionFormModal({
             </div>
           </Field>
           </fieldset>
+          <fieldset style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: '12px 14px 14px', margin: 0, minWidth: 0 }}>
+            <legend style={{ padding: '0 6px', fontSize: '0.85rem', fontWeight: 600 }}>
+              {t('admin:programas.sesiones.recursos_titulo')}
+            </legend>
+            <Field
+              label={t('admin:programas.sesiones.url_recursos')}
+              hint={t('admin:programas.sesiones.url_recursos_hint')}
+              error={urlError(form.urlRecursos)}
+            >
+              <input
+                className="input"
+                type="url"
+                value={form.urlRecursos}
+                onChange={e => setForm(f => ({ ...f, urlRecursos: e.target.value }))}
+                placeholder="https://…"
+              />
+            </Field>
+          </fieldset>
           <fieldset style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: '12px 14px', margin: 0, minWidth: 0 }}>
             <legend style={{ padding: '0 6px', fontSize: '0.85rem', fontWeight: 600 }}>
               {t('admin:programas.sesiones.formularios.legend')}
@@ -453,6 +482,7 @@ export function SesionFormModal({
           </fieldset>
           <Field
             label={<>{t('admin:programas.sesiones.fields.url_grabacion')}<InfoTooltip label={t('admin:programas.sesiones.fields.url_grabacion_hint')} /></>}
+            error={urlError(form.urlGrabacion)}
           >
             <input
               className="input"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { EnlaceRecursos } from '../../components/EnlaceRecursos';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { Breadcrumb, PageHeader, Loading, EmptyState, StatusBadge, DataTable, ProgressBar } from '../../components/ui';
@@ -21,6 +22,7 @@ interface Sesion {
   urlPresentacion: string | null;
   presentacionArchivoUrl: string | null;
   urlGrabacion: string | null;
+  urlRecursos: string | null; // HU-10
   facilitadores: { id: string; nombre: string }[];
   timezone: string;
   bloqueada: boolean;
@@ -493,7 +495,7 @@ function SesionCard({
               fecha: formatFechaHora(s.desbloqueaEn, s.timezone, lang),
             })}
           </span>
-        ) : s.urlPresentacion || s.presentacionArchivoUrl || s.urlGrabacion ? (
+        ) : s.urlPresentacion || s.presentacionArchivoUrl || s.urlGrabacion || s.urlRecursos ? (
           <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
             {/* Prioridad: si hay archivo subido se ofrece la descarga; si no, el enlace. */}
             {s.presentacionArchivoUrl ? (
@@ -510,6 +512,7 @@ function SesionCard({
                 🎥 {t('estudiante:sesiones.grabacion')}
               </a>
             )}
+            {s.urlRecursos && <EnlaceRecursos url={s.urlRecursos} className="btn" />}
           </div>
         ) : (
           <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
