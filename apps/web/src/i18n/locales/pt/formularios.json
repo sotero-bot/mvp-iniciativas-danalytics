@@ -169,14 +169,6 @@
     "bitacora_actualizada": "Estado do diário de bordo atualizado."
   },
   "resultados": {
-    "title": "Resultados",
-    "global_title": "Diagnóstico inicial (global)",
-    "global_hint": "Respostas do diagnóstico inicial de TODOS os estudantes, de todos os programas e empresas (você pode filtrar abaixo). Para ver apenas um programa, entre nesse programa e use \"Diagnóstico do programa\".",
-    "global_scope_badge": "Alcance: todas as empresas e programas",
-    "diagnostico_programa_title": "Diagnóstico do programa",
-    "diagnostico_programa_desc": "Inclui apenas as respostas à pesquisa inicial e ao diagnóstico final deste programa: comparativo inicial vs. final. Para ver as respostas de todos os estudantes de todos os programas, use o diagnóstico global.",
-    "diagnostico_programa_scope_badge": "Alcance: apenas este programa",
-    "ver_global_link": "Ver diagnóstico inicial global →",
     "encuesta_ingreso": {
       "titulo": "Pesquisa de ingresso",
       "hint": "Respostas dos participantes antes da primeira sessão.",
@@ -190,6 +182,14 @@
       "col_enviado": "Enviado",
       "sin_seccion": "Geral"
     },
+    "title": "Resultados",
+    "global_title": "Diagnóstico inicial (global)",
+    "global_hint": "Respostas do diagnóstico inicial de TODOS os estudantes, de todos os programas e empresas (você pode filtrar abaixo). Para ver apenas um programa, entre nesse programa e use \"Diagnóstico do programa\".",
+    "global_scope_badge": "Alcance: todas as empresas e programas",
+    "diagnostico_programa_title": "Diagnóstico do programa",
+    "diagnostico_programa_desc": "Inclui apenas as respostas à pesquisa inicial e ao diagnóstico final deste programa: comparativo inicial vs. final. Para ver as respostas de todos os estudantes de todos os programas, use o diagnóstico global.",
+    "diagnostico_programa_scope_badge": "Alcance: apenas este programa",
+    "ver_global_link": "Ver diagnóstico inicial global →",
     "por_pregunta": "Por pergunta",
     "por_pregunta_hint": "Detalhamento de cada pergunta: contagem por opção, média ou respostas de texto, conforme o tipo.",
     "filtro_todas_empresas": "Todas as empresas",
