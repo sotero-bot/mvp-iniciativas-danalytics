@@ -2817,6 +2817,42 @@ a.home-prog-card:hover {
   background: var(--color-bg-subtle);
 }
 
+/* ============================================================
+   HU-18 — Avatar (foto de perfil del docente con iniciales de respaldo)
+   Cuadrado, sin sombra, borde hairline: design system sobrio.
+   ============================================================ */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-muted);
+  color: var(--color-primary);
+  font-family: var(--font-family);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-sm { width: 32px; height: 32px; font-size: 0.72rem; }
+.avatar-md { width: 48px; height: 48px; font-size: 0.95rem; }
+.avatar-lg { width: 96px; height: 96px; font-size: 1.75rem; }
+
+/* Docente: avatar + nombre + título (+ correo) en fila */
+.docente { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.docentes-fila { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-6); }
+.docente-info { display: flex; flex-direction: column; min-width: 0; }
+.docente-nombre { font-weight: 500; color: var(--color-text-main); }
+.docente-titulo,
+.docente-contacto { font-size: 0.78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+
+/* Perfil del docente en el modal de usuarios: foto a la izquierda, acciones a la derecha */
+.foto-editor { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.foto-editor-acciones { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+
 /* Pestañas (HU-05): barra con subrayado navy en la activa. Sobrias, sin sombras. */
 .tabs {
   display: flex;

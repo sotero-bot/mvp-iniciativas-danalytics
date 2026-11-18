@@ -91,5 +91,7 @@
   "AREA_NOT_FOUND": "A área não existe.",
   "AREA_DUPLICATE": "Já existe uma área com esse nome na empresa.",
   "AREA_EMPRESA_INVALIDA": "A área não pertence à empresa indicada.",
-  "URL_INVALIDA": "O link não é válido. Deve começar com http:// ou https://."
+  "URL_INVALIDA": "O link não é válido. Deve começar com http:// ou https://.",
+  "FOTO_FORMATO_INVALIDO": "A foto deve ser JPG, PNG ou WebP.",
+  "FOTO_DEMASIADO_GRANDE": "A foto ultrapassa 2 MB."
 }

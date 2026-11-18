@@ -143,7 +143,15 @@
       "password_reset": "Senha atualizada",
       "invitation_sent": "Convite enviado"
     },
-    "list_title": "Usuários registrados"
+    "list_title": "Usuários registrados",
+    "perfil_docente": "Perfil do docente",
+    "titulo_academico": "Título acadêmico",
+    "telefono": "Telefone",
+    "foto": "Foto",
+    "cambiar_foto": "Alterar foto",
+    "quitar_foto": "Remover foto",
+    "foto_hint": "JPG, PNG ou WebP, máximo 2 MB.",
+    "foto_tras_crear": "Você poderá adicionar a foto depois de criar o usuário."
   },
   "programas": {
     "lang": {
@@ -427,7 +435,8 @@
       "reto_pendiente": "Desafio pendente",
       "retos_contador": "{{entregados}} de {{total}} grupos entregaram o desafio"
     },
-    "list_title": "Programas registrados"
+    "list_title": "Programas registrados",
+    "docentes": "Docentes"
   },
   "dashboard": {
     "title": "Início",

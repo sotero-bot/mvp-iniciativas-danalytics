@@ -5,6 +5,7 @@ import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWit
 import { PageHeader, Breadcrumb, Loading, EmptyState, StatusBadge } from '../../components/ui';
 import type { StatusVariant } from '../../components/ui';
 import { toast } from '../../components/toast-store';
+import { DocenteInline } from '../../components/DocenteInline';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -24,7 +25,8 @@ interface ProgramaIaEnAccion {
   estado: EstadoPrograma;
   fechaInicio: string | null;
   fechaFin: string | null;
-  facilitadores: string[];
+  // HU-18: ya no son solo nombres; el portal ve nombre, título y foto (ni correo ni teléfono).
+  facilitadores: { nombre: string; tituloAcademico: string | null; fotoUrl: string | null }[];
   participantes: number;
   sesiones: number;
 }
@@ -82,9 +84,15 @@ export function PortalProgramasPage() {
               <span>{fecha(p.fechaInicio)} – {fecha(p.fechaFin)}</span>
             </div>
             <div style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)' }}>
-              {p.facilitadores.length > 0 && <>{t('portal:programas.facilitador')}: {p.facilitadores.join(', ')} · </>}
               {p.participantes} {t('portal:programas.participantes')} · {p.sesiones} {t('portal:programas.sesiones')}
             </div>
+            {p.facilitadores.length > 0 && (
+              <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                {p.facilitadores.map((f, i) => (
+                  <DocenteInline key={`${f.nombre}-${i}`} nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="sm" />
+                ))}
+              </div>
+            )}
           </Link>
         ))}
       </div>

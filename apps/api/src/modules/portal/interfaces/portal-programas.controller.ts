@@ -6,6 +6,8 @@ import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../../auth/guards'
 import { CLIENTE_ROLE_SLUGS } from '../../auth/guards/auth-user';
 import type { AuthUser } from '../../auth/guards';
 import { ResultadosService } from '../../formularios/application/resultados.service';
+import { S3Service } from '../../storage/S3Service';
+import { conFotoUrlEnProgramas } from '../../storage/foto-usuario';
 import { programasClienteScope } from '../application/cliente-scope';
 import { contarParticipantesPorArea } from '../application/participantes-por-area';
 import { filtroUsuarioPorArea, protegerAnonimato, MIN_RESPUESTAS_ANONIMAS } from '../application/filtro-area';
@@ -21,6 +23,7 @@ export class PortalProgramasController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resultados: ResultadosService,
+    private readonly s3?: S3Service,
   ) {}
 
   // RF-42: vista unificada de TODOS los programas de la empresa del actor —
@@ -40,7 +43,8 @@ export class PortalProgramasController {
           estado: true,
           fechaInicio: true,
           fechaFin: true,
-          facilitadores: { select: { usuario: { select: { nombre: true } } } },
+          // HU-18: solo nombre, título y foto (ni correo ni teléfono).
+          facilitadores: { select: { usuario: { select: { nombre: true, tituloAcademico: true, fotoKey: true } } } },
           _count: { select: { participantes: { where: { activo: true } }, sesiones: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -61,8 +65,11 @@ export class PortalProgramasController {
       }),
     ]);
 
+    // HU-18: fotos firmadas en un solo lote (un facilitador en N programas = 1 firma).
+    const programasConFoto = await conFotoUrlEnProgramas(this.s3, programas);
+
     return {
-      iaEnAccion: programas.map(p => ({
+      iaEnAccion: programasConFoto.map(p => ({
         modulo: 'ia_en_accion' as const,
         id: p.id,
         nombre: p.nombre,
@@ -70,7 +77,7 @@ export class PortalProgramasController {
         estado: p.estado,
         fechaInicio: p.fechaInicio,
         fechaFin: p.fechaFin,
-        facilitadores: p.facilitadores.map(f => f.usuario.nombre),
+        facilitadores: p.facilitadores.map(f => f.usuario),
         participantes: p._count.participantes,
         sesiones: p._count.sesiones,
       })),
@@ -114,14 +121,16 @@ export class PortalProgramasController {
         fechaInicio: true,
         fechaFin: true,
         totalSesionesEsperadas: true,
-        facilitadores: { select: { usuario: { select: { nombre: true } } } },
+        // HU-18: solo nombre, título y foto (ni correo ni teléfono).
+          facilitadores: { select: { usuario: { select: { nombre: true, tituloAcademico: true, fotoKey: true } } } },
       },
     });
     // RN-09: programa inexistente / de otra empresa / no asignado → mismo 403 (no filtra existencia).
     if (!programa) throw new AppError('PORTAL_ACCESO_DENEGADO');
+    const [programaConFoto] = await conFotoUrlEnProgramas(this.s3, [programa]);
     const programaOut = {
-      ...programa,
-      facilitadores: programa.facilitadores.map(f => f.usuario.nombre),
+      ...programaConFoto,
+      facilitadores: programaConFoto.facilitadores.map(f => f.usuario),
     };
 
     const filtro = filtroUsuarioPorArea(areaId);

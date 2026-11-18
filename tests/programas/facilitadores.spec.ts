@@ -10,7 +10,7 @@ import { Prisma } from '@prisma/client';
 
 import { AdminProgramasController } from '../../apps/api/src/modules/programas/interfaces/admin-programas.controller';
 
-const PROGRAMA_SHAPE = { id: 'p1', nombre: 'P', facilitadores: [{ usuario: { id: 'f1', nombre: 'Fac', email: null } }] };
+const PROGRAMA_SHAPE = { id: 'p1', nombre: 'P', facilitadores: [{ usuario: { id: 'f1', nombre: 'Fac', email: null, tituloAcademico: null, telefono: null, fotoKey: null } }] };
 
 function buildController(overrides: Record<string, any> = {}) {
   const prisma: any = {
@@ -44,7 +44,10 @@ describe('C-01 · asignación de facilitadores (N:M)', () => {
       data: { programaId: 'p1', usuarioId: 'f1' },
     });
     // shapePrograma aplana facilitadores: [{ usuario }] → [{ id, nombre, email }]
-    expect(res.facilitadores).toEqual([{ id: 'f1', nombre: 'Fac', email: null }]);
+    // HU-18: el contrato del facilitador suma título, teléfono (solo admin) y fotoUrl firmada (null sin foto).
+    expect(res.facilitadores).toEqual([
+      { id: 'f1', nombre: 'Fac', email: null, tituloAcademico: null, telefono: null, fotoUrl: null },
+    ]);
   });
 
   it('asignar un usuario que NO es facilitador → FACILITADOR_INVALID', async () => {

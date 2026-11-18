@@ -23,6 +23,17 @@ describe('AppError', () => {
         expect(new AppError('UNKNOWN').statusCode).toBe(500);
     });
 
+    it('HU-18: los códigos de la foto de perfil son 400 y están traducidos en es y pt', async () => {
+        const { AppError } = await import('../../apps/api/src/shared/errors/AppError');
+        const es = (await import('../../apps/web/src/i18n/locales/es/errors.json')).default as Record<string, string>;
+        const pt = (await import('../../apps/web/src/i18n/locales/pt/errors.json')).default as Record<string, string>;
+        for (const code of ['FOTO_FORMATO_INVALIDO', 'FOTO_DEMASIADO_GRANDE'] as const) {
+            expect(new AppError(code).statusCode).toBe(400);
+            expect(es[code]).toBeTruthy();
+            expect(pt[code]).toBeTruthy();
+        }
+    });
+
     it('preserva mensaje custom y detalles', async () => {
         const { AppError } = await import('../../apps/api/src/shared/errors/AppError');
         const err = new AppError('VALIDATION_ERROR', {

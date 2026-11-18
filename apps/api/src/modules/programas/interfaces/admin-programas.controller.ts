@@ -25,6 +25,7 @@ import * as fs from 'fs';
 
 import { PrismaService } from '../../../prisma.service';
 import { S3Service } from '../../storage/S3Service';
+import { conFotoUrlEnProgramas } from '../../storage/foto-usuario';
 import { MagicLinkService } from '../../auth/application/magic-link.service';
 import { JwtAuthGuard, RolesGuard, Roles } from '../../auth/guards';
 import { AppError } from '../../../shared/errors/AppError';
@@ -159,12 +160,14 @@ const PROGRAMA_SELECT = {
   empresa: { select: { id: true, nombre: true } },
   // C-01: N:M — lista de facilitadores asignados.
   facilitadores: {
-    select: { usuario: { select: { id: true, nombre: true, email: true } } },
+    // HU-18: título, teléfono y foto del docente (el admin ve el teléfono; la foto sale como `fotoUrl`).
+    select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, telefono: true, fotoKey: true } } },
   },
   _count: { select: { sesiones: true, participantes: true } },
 } satisfies Prisma.ProgramaSelect;
 
-// Aplana `facilitadores: [{ usuario }]` a `facilitadores: [{ id, nombre, email }]` para el cliente.
+// Aplana `facilitadores: [{ usuario }]` a `facilitadores: [{ id, nombre, email, tituloAcademico, telefono, fotoUrl }]`.
+// HU-18: antes hay que pasar por `conFotoUrlEnProgramas` (cambia `fotoKey` por `fotoUrl`); `fotoKey` no sale de aquí.
 function shapePrograma<T extends { facilitadores?: { usuario: unknown }[] }>(programa: T) {
   if (!programa?.facilitadores) return programa;
   return {
@@ -295,14 +298,16 @@ export class AdminProgramasController {
       orderBy: [{ activo: 'desc' }, { createdAt: 'desc' }],
     });
 
-    if (!locale || locale === 'es' || programas.length === 0) return programas.map(shapePrograma);
+    // HU-18: se firman las fotos en un solo lote deduplicado (un facilitador en N programas = 1 firma).
+    const conFoto = await conFotoUrlEnProgramas(this.s3, programas);
+    if (!locale || locale === 'es' || programas.length === 0) return conFoto.map(shapePrograma);
     const overlay = await this.translations.applyOverlay(
       'Programa',
       programas.map(p => p.id),
       locale,
       PROGRAMA_TRANS_FIELDS,
     );
-    return programas.map(p => shapePrograma(this.applyProgramaOverlay(p, overlay)));
+    return conFoto.map(p => shapePrograma(this.applyProgramaOverlay(p, overlay)));
   }
 
   // RF-04: dashboard de programas activos. Debe declararse ANTES de 'programas/:id'
@@ -365,7 +370,8 @@ export class AdminProgramasController {
     });
     if (!programa) throw new AppError('PROGRAMA_NOT_FOUND');
 
-    if (!locale || locale === 'es') return shapePrograma(programa);
+    const [conFoto] = await conFotoUrlEnProgramas(this.s3, [programa]);
+    if (!locale || locale === 'es') return shapePrograma(conFoto);
     const [progOverlay, sesionOverlay] = await Promise.all([
       this.translations.applyOverlay('Programa', [programa.id], locale, PROGRAMA_TRANS_FIELDS),
       this.translations.applyOverlay(
@@ -376,7 +382,7 @@ export class AdminProgramasController {
       ),
     ]);
     return {
-      ...this.applyProgramaOverlay(programa, progOverlay),
+      ...shapePrograma(this.applyProgramaOverlay(conFoto, progOverlay)),
       sesiones: programa.sesiones.map(s => this.applySesionOverlay(s, sesionOverlay)),
     };
   }
@@ -468,7 +474,7 @@ export class AdminProgramasController {
         // rápida) copia todas las globales activas.
         await this.snapshots.snapshotPrograma(programa.id);
       }
-      return shapePrograma(programa);
+      return shapePrograma((await conFotoUrlEnProgramas(this.s3, [programa]))[0]);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
         throw new AppError('VALIDATION_ERROR', {
@@ -534,7 +540,7 @@ export class AdminProgramasController {
       // La encuesta de inicio es obligatoria en todo programa activo.
       await this.snapshots.asegurarDiagnosticoInicial(id);
     }
-    return shapePrograma(actualizado);
+    return shapePrograma((await conFotoUrlEnProgramas(this.s3, [actualizado]))[0]);
   }
 
   // --------- Facilitadores del programa (C-01, N:M) ---------
@@ -554,9 +560,11 @@ export class AdminProgramasController {
       }
       throw e;
     }
-    return shapePrograma(
-      await this.prisma.programa.findUniqueOrThrow({ where: { id: programaId }, select: PROGRAMA_SELECT }),
-    );
+    const conFacilitador = await this.prisma.programa.findUniqueOrThrow({
+      where: { id: programaId },
+      select: PROGRAMA_SELECT,
+    });
+    return shapePrograma((await conFotoUrlEnProgramas(this.s3, [conFacilitador]))[0]);
   }
 
   @Delete('programas/:id/facilitadores/:usuarioId')

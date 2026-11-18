@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 
 import { PrismaService } from '../../../prisma.service';
+import { conFotoUrlEnProgramas } from '../../storage/foto-usuario';
 import { S3Service } from '../../storage/S3Service';
 import { ActorScopeService } from '../../auth/scoping/actor-scope.service';
 import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../../auth/guards';
@@ -164,7 +165,8 @@ export class ActorSesionesController {
         presentacionDesdeSesion: true,
         empresa: { select: { id: true, nombre: true } },
         // Usuario.email es nullable: el frontend debe tratarlo como tal.
-        facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true } } } },
+        // HU-18: sin teléfono (solo el admin lo ve); la foto sale como `fotoUrl` firmada.
+        facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, fotoKey: true } } } },
         sesiones: {
           select: { numeroSesion: true, titulo: true, fechaProgramada: true },
           orderBy: { numeroSesion: 'asc' },
@@ -207,7 +209,7 @@ export class ActorSesionesController {
         },
         now,
       ),
-      facilitadores: programa.facilitadores.map((f) => f.usuario),
+      facilitadores: (await conFotoUrlEnProgramas(this.s3, [programa]))[0].facilitadores.map((f) => f.usuario),
       // Mismo criterio que resumenEstudiante, para que los números no se contradigan.
       sesionesTotal: programa.totalSesionesEsperadas ?? programa.sesiones.length,
       sesionesRealizadas: programa.sesiones.length - futuras.length,
@@ -234,11 +236,14 @@ export class ActorSesionesController {
         where: { id: programaId },
         select: {
           timezone: true,
-          facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true } } } },
+          // HU-18: sin teléfono (solo el admin lo ve); la foto sale como `fotoUrl` firmada.
+          facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, fotoKey: true } } } },
         },
       }),
     ]);
-    const facilitadores = (programa?.facilitadores ?? []).map((f) => f.usuario);
+    const facilitadores = programa
+      ? (await conFotoUrlEnProgramas(this.s3, [programa]))[0].facilitadores.map((f) => f.usuario)
+      : [];
     const timezone = programa?.timezone ?? 'UTC';
     const now = Date.now();
     return Promise.all(

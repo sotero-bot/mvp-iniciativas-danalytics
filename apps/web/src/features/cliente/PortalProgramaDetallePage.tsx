@@ -5,6 +5,7 @@ import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWit
 import { BarrasDimensiones } from '../facilitador/ResultadosPage';
 import { Breadcrumb, PageHeader, Loading, StatCard, ProgressBar, Alert, Button, DataTable, FilterToolbar, EmptyState } from '../../components/ui';
 import type { DataTableColumn } from '../../components/ui';
+import { DocenteInline } from '../../components/DocenteInline';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -18,7 +19,7 @@ interface Detalle {
   programa: {
     id: string; nombre: string; descripcion: string | null;
     estado: string; fechaInicio: string | null; fechaFin: string | null;
-    facilitadores: string[];
+    facilitadores: { nombre: string; tituloAcademico: string | null; fotoUrl: string | null }[]; // HU-18
   };
   // HU-14: areaId/nombre null = participantes sin área.
   participantesPorArea: { areaId: string | null; nombre: string | null; participantes: number }[];
@@ -131,7 +132,9 @@ export function PortalProgramaDetallePage() {
           detalle ? (
             <>
               {t(`portal:programas.estado.${detalle.programa.estado}`)} · {fecha(detalle.programa.fechaInicio)} – {fecha(detalle.programa.fechaFin)}
-              {detalle.programa.facilitadores.length > 0 && <> · {t('portal:programas.facilitador')}: {detalle.programa.facilitadores.join(', ')}</>}
+              {detalle.programa.facilitadores.length > 0 && (
+                <> · {t('portal:programas.facilitador')}: {detalle.programa.facilitadores.map(f => f.nombre).join(', ')}</>
+              )}
             </>
           ) : undefined
         }
@@ -148,6 +151,15 @@ export function PortalProgramaDetallePage() {
 
       {!error && detalle && (
         <>
+          {/* HU-18: docentes del programa (nombre, título y foto; sin correo ni teléfono). */}
+          {detalle.programa.facilitadores.length > 0 && (
+            <div className="docentes-fila" style={{ marginBottom: 'var(--space-5)' }}>
+              {detalle.programa.facilitadores.map((f, i) => (
+                <DocenteInline key={`${f.nombre}-${i}`} nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="md" />
+              ))}
+            </div>
+          )}
+
           {/* Avance */}
           <div className="stat-grid" style={{ marginBottom: 'var(--space-5)' }}>
             {[

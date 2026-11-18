@@ -21,6 +21,7 @@ busca en `components/ui/` (barrel: `components/ui/index.ts`).
 | `DataTable` | Tabla hairline con columnas tipadas; `align:'right'` para acciones |
 | `FilterToolbar` | Fila de búsqueda + selects (`FilterToolbar.Divider`) |
 | `Pagination` | Paginación (info izquierda, controles derecha) |
+| `Avatar` | Foto de perfil cuadrada (`sm` 32 / `md` 48 / `lg` 96 px) con iniciales de respaldo si no hay foto o falla la carga (HU-18). Para avatar + nombre + título usa `components/DocenteInline` |
 | `StatusBadge` | Badge de estado (`variant`: success/warning/danger/info/neutral) |
 | `StatCard` | KPI / métrica |
 | `ProgressBar` | Barra de progreso |

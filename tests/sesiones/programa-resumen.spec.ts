@@ -29,7 +29,7 @@ function programaBase(overrides: Record<string, unknown> = {}) {
     bitacoraHabilitadaEn: null,
     presentacionDesdeSesion: null,
     empresa: { id: 'emp1', nombre: 'Acme' },
-    facilitadores: [{ usuario: { id: 'f1', nombre: 'Faci Uno', email: 'faci@x.co' } }],
+    facilitadores: [{ usuario: { id: 'f1', nombre: 'Faci Uno', email: 'faci@x.co', tituloAcademico: null, fotoKey: null } }],
     sesiones: [
       { numeroSesion: 1, titulo: 'S1', fechaProgramada: pasado },
       { numeroSesion: 2, titulo: 'S2', fechaProgramada: futuro },
@@ -83,15 +83,20 @@ describe('ActorSesionesController.resumenPrograma (HU-12)', () => {
   it('incluye facilitadores[].email', async () => {
     const { controller } = buildController();
     const r = await controller.resumenPrograma('p1', ESTUDIANTE);
-    expect(r.facilitadores).toEqual([{ id: 'f1', nombre: 'Faci Uno', email: 'faci@x.co' }]);
+    // HU-18: además, título y fotoUrl (null sin foto).
+    expect(r.facilitadores).toEqual([
+      { id: 'f1', nombre: 'Faci Uno', email: 'faci@x.co', tituloAcademico: null, fotoUrl: null },
+    ]);
   });
 
   it('email null en BD se serializa como null y no revienta', async () => {
     const { controller } = buildController(
-      programaBase({ facilitadores: [{ usuario: { id: 'f2', nombre: 'Sin Correo', email: null } }] }),
+      programaBase({ facilitadores: [{ usuario: { id: 'f2', nombre: 'Sin Correo', email: null, tituloAcademico: null, fotoKey: null } }] }),
     );
     const r = await controller.resumenPrograma('p1', ESTUDIANTE);
-    expect(r.facilitadores).toEqual([{ id: 'f2', nombre: 'Sin Correo', email: null }]);
+    expect(r.facilitadores).toEqual([
+      { id: 'f2', nombre: 'Sin Correo', email: null, tituloAcademico: null, fotoUrl: null },
+    ]);
   });
 
   it('sesionesTotal usa totalSesionesEsperadas cuando existe', async () => {

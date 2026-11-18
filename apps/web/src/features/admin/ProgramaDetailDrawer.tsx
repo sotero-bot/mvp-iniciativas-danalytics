@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { DocenteInline } from '../../components/DocenteInline';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { StatusBadge, Loading, EmptyState } from '../../components/ui';
 import { toast } from '../../components/toast-store';
@@ -216,6 +217,21 @@ export function ProgramaDetailDrawer({
             fontSize: '1.25rem', color: 'var(--color-text-secondary)', lineHeight: 1, padding: 4,
           }}>×</button>
         </div>
+
+        {/* HU-18: docentes con foto, título, correo y teléfono (el teléfono solo lo ve el admin). */}
+        {!loading && programa && programa.facilitadores.length > 0 && (
+          <section aria-label={t('admin:programas.docentes')} style={{ marginBottom: 'var(--space-4)' }}>
+            <h3 className="eyebrow" style={{ margin: '0 0 var(--space-2)' }}>{t('admin:programas.docentes')}</h3>
+            <div className="docentes-fila">
+              {programa.facilitadores.map(f => (
+                <DocenteInline key={f.id} nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="md">
+                  {f.email && <a className="docente-contacto" href={`mailto:${f.email}`}>{f.email}</a>}
+                  {f.telefono && <span className="docente-contacto">{f.telefono}</span>}
+                </DocenteInline>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div style={{ display: 'flex', gap: 4, marginBottom: 16 }}>
           <button onClick={() => setTab('sesiones')} className="btn-link" style={tabStyle(tab === 'sesiones')}>

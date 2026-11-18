@@ -70,6 +70,25 @@ Usa el **ID** de la plantilla (no el nombre slugificado) para que la ruta sea es
 
 Ejemplo: `plantillas/cm9x1234abcd/paso_1/pregunta_3/prompt/guia-<uuid>.docx`
 
+### Foto de perfil de usuario (HU-18)
+
+`<usuarios>/<usuarioId>/foto_perfil/<archivo>`, es decir, `[<S3_ROOT_PREFIX>/]usuarios/<usuarioId>/foto_perfil/<slug>-<uuid>.<ext>`
+
+- Cuelga de `usuarios/` y **no** de `<empresa>/`: el facilitador no tiene empresa, y así sirve igual para cualquier rol si mañana se pide foto para otros.
+- `<usuarioId>` va **sin slugificar** (los IDs no se slugifican). `usuarios` y `foto_perfil` son literales fijos en minúscula con `_`.
+- Se construye con `generateKey`; cada subida genera una key nueva (sin problemas de caché):
+
+```ts
+const key = this.s3.generateKey(`usuarios/${usuario.id}/foto_perfil`, body.filename);
+```
+
+- Al **confirmar** la key en el `PATCH`, el servidor exige que empiece por `this.s3.withRoot(`usuarios/${id}/foto_perfil`) + '/'`: así un admin no puede apuntar a archivos de otro usuario ni a otro entorno.
+- Solo `image/jpeg`, `image/png` y `image/webp`, máximo 2 MB. La URL firmada de PUT **no limita el tamaño**: el servidor lo comprueba con `S3Service.headObject` y borra el objeto si se pasa.
+- Se guarda **solo la key** (`Usuario.fotoKey`). El bucket es privado: la foto se sirve con una URL firmada GET de 3600 s (`storage/foto-usuario.ts`) y `fotoKey` nunca sale fuera del admin.
+- Al cambiar o quitar la foto se borra el objeto anterior (`deleteObject`).
+
+Ejemplo: `dev/usuarios/3f1c9a52-7d1e-4b8e-9c44-0a1b2c3d4e5f/foto_perfil/retrato-<uuid>.jpg`
+
 ## Qué NO va por este flujo
 
 - IDs/tokens (UUIDs, `accessToken`): no slugifies, son únicos por construcción.

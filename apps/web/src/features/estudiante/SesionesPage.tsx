@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { EnlaceRecursos } from '../../components/EnlaceRecursos';
+import { DocenteInline } from '../../components/DocenteInline';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { Breadcrumb, PageHeader, Loading, EmptyState, StatusBadge, DataTable, ProgressBar } from '../../components/ui';
@@ -34,6 +35,9 @@ interface Docente {
   nombre: string;
   // Usuario.email es nullable en BD.
   email: string | null;
+  // HU-18: título y foto firmada. NO hay teléfono: solo lo ve el admin.
+  tituloAcademico: string | null;
+  fotoUrl: string | null;
 }
 
 // HU-03 (RN-07): el estudiante ve solo el ESTADO de entrega; el servidor no manda enlaces.
@@ -140,14 +144,21 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const from = `/estudiante/programas/${programaId}/sesiones`;
 
   const docenteColumns: DataTableColumn<Docente>[] = [
-    { key: 'nombre', header: t('estudiante:programa.docente_nombre'), render: (d) => d.nombre, align: 'left', width: '280px' },
+    {
+      key: 'nombre',
+      header: t('estudiante:programa.docente_nombre'),
+      render: (d) => <DocenteInline nombre={d.nombre} tituloAcademico={d.tituloAcademico} fotoUrl={d.fotoUrl} size="md" />,
+      align: 'left',
+      width: '320px',
+    },
     {
       key: 'correo',
       header: t('estudiante:programa.docente_correo'),
       align: 'left',
-      // Texto plano (sin mailto:); sin correo, texto de respaldo.
+      // HU-18: enlace mailto:; sin correo, texto de respaldo.
       render: (d) => (d.email
-        ?? <span style={{ color: 'var(--color-text-tertiary)' }}>{t('estudiante:programa.sin_correo')}</span>),
+        ? <a href={`mailto:${d.email}`}>{d.email}</a>
+        : <span style={{ color: 'var(--color-text-tertiary)' }}>{t('estudiante:programa.sin_correo')}</span>),
     },
   ];
 

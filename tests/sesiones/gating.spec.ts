@@ -191,7 +191,10 @@ describe('ActorSesionesController.listSesiones', () => {
     expect(prismaMock.programa.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true } } } },
+          // HU-18: suma título y foto; NUNCA teléfono (solo admin).
+          facilitadores: {
+            select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, fotoKey: true } } },
+          },
         }),
       }),
     );

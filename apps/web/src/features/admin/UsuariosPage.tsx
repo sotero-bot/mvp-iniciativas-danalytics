@@ -13,10 +13,13 @@ import {
   DataTable,
   FilterToolbar,
   Pagination,
+  Avatar,
 } from '../../components/ui';
 import type { DataTableColumn, StatusVariant } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
+import { subirArchivoS3 } from '../../shared/api/subirArchivoS3';
+import { validarFoto } from '../../shared/perfilDocente';
 import { areaDeUsuario } from './usuarioArea';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -64,6 +67,11 @@ interface Usuario {
   googleId: string | null;
   googleEmailVerificado: boolean;
   cargo: string | null;
+  // HU-18 (solo facilitadores; los carga únicamente el admin). `fotoUrl` es una URL firmada (bucket privado).
+  tituloAcademico: string | null;
+  telefono: string | null;
+  fotoKey: string | null;
+  fotoUrl: string | null;
   area: string | null; // DEPRECADO (HU-14): se muestra areaCatalogo
   areaId: string | null;
   areaCatalogo: { id: string; nombre: string } | null;
@@ -83,6 +91,8 @@ interface FormState {
   password: string;
   empresaId: string;
   cargo: string;
+  tituloAcademico: string; // HU-18
+  telefono: string; // HU-18
   areaId: string;
   puedeIniciarSesion: boolean;
   activo: boolean;
@@ -96,6 +106,8 @@ const emptyForm: FormState = {
   password: '',
   empresaId: '',
   cargo: '',
+  tituloAcademico: '',
+  telefono: '',
   areaId: '',
   puedeIniciarSesion: true,
   activo: true,
@@ -131,6 +143,10 @@ export function UsuariosPage() {
   const [editing, setEditing] = useState<Usuario | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  // HU-18: foto pendiente de subir (se sube al guardar) y/o quitar la actual.
+  const [fotoFile, setFotoFile] = useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [quitarFoto, setQuitarFoto] = useState(false);
   const [resetPasswordModal, setResetPasswordModal] = useState<Usuario | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [deleteModal, setDeleteModal] = useState<Usuario | null>(null);
@@ -279,13 +295,38 @@ export function UsuariosPage() {
     }
   };
 
+  const resetFoto = () => {
+    setFotoFile(null);
+    setQuitarFoto(false);
+  };
+
+  // La vista previa local se libera al cambiar de archivo o cerrar el modal.
+  useEffect(() => {
+    if (!fotoFile) { setFotoPreview(null); return; }
+    const url = URL.createObjectURL(fotoFile);
+    setFotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [fotoFile]);
+
+  const elegirFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // permite volver a elegir el mismo archivo
+    if (!file) return;
+    const error = validarFoto(file);
+    if (error) { toast.error(t(`errors:${error}`)); return; }
+    setFotoFile(file);
+    setQuitarFoto(false);
+  };
+
   const openCreate = () => {
+    resetFoto();
     setEditing(null);
     setForm({ ...emptyForm });
     setModalOpen(true);
   };
 
   const openEdit = (u: Usuario) => {
+    resetFoto();
     setEditing(u);
     setForm({
       nombre: u.nombre,
@@ -295,6 +336,8 @@ export function UsuariosPage() {
       password: '',
       empresaId: u.empresaId ?? '',
       cargo: u.cargo ?? '',
+      tituloAcademico: u.tituloAcademico ?? '',
+      telefono: u.telefono ?? '',
       areaId: u.areaId ?? '',
       puedeIniciarSesion: u.puedeIniciarSesion,
       activo: u.activo,
@@ -315,6 +358,12 @@ export function UsuariosPage() {
         puedeIniciarSesion: form.puedeIniciarSesion,
       };
 
+      // HU-18: perfil del docente. Vacío → null (el servidor limpia el campo).
+      if (form.role === 'facilitador') {
+        body.tituloAcademico = form.tituloAcademico.trim() || null;
+        body.telefono = form.telefono.trim() || null;
+      }
+
       if (isAdmin) {
         body.username = form.username;
         body.email = form.email || null;
@@ -334,6 +383,23 @@ export function UsuariosPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
+        // HU-18: la foto necesita el id → solo al editar. Presign → PUT a S3 → PATCH con la key
+        // (el servidor valida formato, tamaño ≤ 2 MB y que la key sea de este usuario).
+        if (form.role === 'facilitador') {
+          if (fotoFile) {
+            const { key } = await subirArchivoS3({
+              presignUrl: `${API_URL}/admin/usuarios/${editing.id}/presign-foto`,
+              file: fotoFile,
+            });
+            await fetchWithErrorMapping(`${API_URL}/admin/usuarios/${editing.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fotoKey: key }),
+            });
+          } else if (quitarFoto && editing.fotoKey) {
+            await fetchWithErrorMapping(`${API_URL}/admin/usuarios/${editing.id}/foto`, { method: 'DELETE' });
+          }
+        }
         toast.success(t('admin:usuarios.toast.updated'));
       } else {
         await fetchWithErrorMapping(`${API_URL}/admin/usuarios`, {
@@ -739,6 +805,70 @@ export function UsuariosPage() {
               placeholder={editing ? t('admin:usuarios.fields.password_keep') : ''}
             />
           </Field>
+
+          {/* HU-18: perfil del docente. Solo lo carga el admin; el teléfono solo lo ve el admin. */}
+          {form.role === 'facilitador' && (
+            <fieldset style={{ border: 'none', padding: 0, margin: '0 0 var(--space-4)' }}>
+              <legend className="eyebrow" style={{ marginBottom: 'var(--space-2)' }}>{t('admin:usuarios.perfil_docente')}</legend>
+              <div className="form-grid">
+                <Field label={t('admin:usuarios.titulo_academico')}>
+                  <input
+                    className="input"
+                    maxLength={120}
+                    value={form.tituloAcademico}
+                    onChange={e => setForm(f => ({ ...f, tituloAcademico: e.target.value }))}
+                  />
+                </Field>
+                <Field label={t('admin:usuarios.telefono')}>
+                  <input
+                    className="input"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={30}
+                    value={form.telefono}
+                    onChange={e => setForm(f => ({ ...f, telefono: e.target.value.replace(/\D/g, '') }))}
+                  />
+                </Field>
+              </div>
+              <div className="field">
+                <span className="field-label">{t('admin:usuarios.foto')}</span>
+                {editing ? (
+                  <div className="foto-editor">
+                    <Avatar
+                      nombre={form.nombre || editing.nombre}
+                      src={fotoPreview ?? (quitarFoto ? null : editing.fotoUrl)}
+                      size="lg"
+                    />
+                    <div className="foto-editor-acciones">
+                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                        {t('admin:usuarios.cambiar_foto')}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={elegirFoto}
+                          disabled={saving}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                      {(fotoFile || (editing.fotoKey && !quitarFoto)) && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={saving}
+                          onClick={() => { if (fotoFile) setFotoFile(null); else setQuitarFoto(true); }}
+                        >
+                          {t('admin:usuarios.quitar_foto')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="field-hint" style={{ margin: 0 }}>{t('admin:usuarios.foto_tras_crear')}</p>
+                )}
+                {editing && <p className="field-hint" style={{ margin: 'var(--space-2) 0 0' }}>{t('admin:usuarios.foto_hint')}</p>}
+              </div>
+            </fieldset>
+          )}
 
           <div className="form-grid">
             <Field label={t('admin:usuarios.fields.cargo')}>

@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
@@ -78,6 +78,26 @@ export class S3Service {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
+  /**
+   * HU-18: metadatos de un objeto sin descargarlo. Devuelve `null` si no existe (404 / NotFound).
+   * La URL firmada de PUT no limita el tamaño: el servidor lo comprueba aquí tras la subida.
+   */
+  async headObject(key: string): Promise<{ contentLength: number; contentType?: string } | null> {
+    if (!this.client) throw new Error('S3 no configurado');
+    try {
+      const r = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return { contentLength: r.ContentLength ?? 0, contentType: r.ContentType };
+    } catch (e: any) {
+      if (e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) return null;
+      throw e;
+    }
+  }
+
+  /** Antepone `S3_ROOT_PREFIX` (si existe) a un prefijo/carpeta, igual que `generateKey`. */
+  withRoot(prefix: string): string {
+    return this.rootPrefix ? `${this.rootPrefix}/${prefix}` : prefix;
+  }
+
   async getObjectBuffer(key: string): Promise<Buffer> {
     if (!this.client) throw new Error('S3 no configurado');
     const response = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
@@ -100,7 +120,7 @@ export class S3Service {
     const rawBase = dotIdx > 0 ? filename.slice(0, dotIdx) : filename;
     const ext = dotIdx > 0 ? filename.slice(dotIdx) : '';
     const baseSlug = S3Service.slugifyPathSegment(rawBase) || 'archivo';
-    const fullPrefix = this.rootPrefix ? `${this.rootPrefix}/${prefix}` : prefix;
+    const fullPrefix = this.withRoot(prefix);
     return `${fullPrefix}/${baseSlug}-${randomUUID()}${ext}`;
   }
 

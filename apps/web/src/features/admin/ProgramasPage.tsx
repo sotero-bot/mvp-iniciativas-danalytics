@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { DocenteInline } from '../../components/DocenteInline';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { ProgramasDashboardPanel } from './ProgramasDashboardPanel';
 import { Field, StatusBadge, Loading, EmptyState, PageHeader, Breadcrumb, Button, FilterToolbar, DataTable } from '../../components/ui';
@@ -280,9 +281,10 @@ export function ProgramasPage() {
             <span style={{ color: 'var(--color-border-strong)' }}>—</span>
           ) : (
             p.facilitadores.map(f => (
-              <div key={f.id}>
-                {f.nombre}
-                {f.email && <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}> · {f.email}</span>}
+              <div key={f.id} style={{ marginBottom: 'var(--space-1)' }}>
+                <DocenteInline nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="sm">
+                  {f.email && <span className="docente-contacto">{f.email}</span>}
+                </DocenteInline>
               </div>
             ))
           )}

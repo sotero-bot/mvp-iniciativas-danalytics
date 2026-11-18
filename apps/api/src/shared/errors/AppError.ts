@@ -91,7 +91,9 @@ export type AppErrorCode =
   | 'AREA_NOT_FOUND'
   | 'AREA_DUPLICATE'
   | 'AREA_EMPRESA_INVALIDA'
-  | 'URL_INVALIDA';
+  | 'URL_INVALIDA'
+  | 'FOTO_FORMATO_INVALIDO'
+  | 'FOTO_DEMASIADO_GRANDE';
 
 const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   UNKNOWN: 500,
@@ -187,6 +189,8 @@ const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   AREA_DUPLICATE: 409,
   AREA_EMPRESA_INVALIDA: 409,
   URL_INVALIDA: 400,
+  FOTO_FORMATO_INVALIDO: 400,
+  FOTO_DEMASIADO_GRANDE: 400,
 };
 
 export interface AppErrorOptions {

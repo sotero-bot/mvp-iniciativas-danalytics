@@ -17,3 +17,5 @@ export { DataTable } from './DataTable';
 export type { DataTableColumn } from './DataTable';
 export { FilterToolbar } from './FilterToolbar';
 export { Pagination } from './Pagination';
+export { Avatar } from './Avatar';
+export type { AvatarSize } from './Avatar';

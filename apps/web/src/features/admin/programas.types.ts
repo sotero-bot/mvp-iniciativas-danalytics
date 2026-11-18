@@ -3,6 +3,13 @@ export type EstadoPrograma = 'borrador' | 'activo' | 'finalizado' | 'cancelado';
 export interface EmpresaLite { id: string; nombre: string; }
 export interface FacilitadorLite { id: string; nombre: string; email: string | null; }
 
+// HU-18: facilitador tal como lo devuelve `GET admin/programas`.
+export interface FacilitadorPrograma extends FacilitadorLite {
+  tituloAcademico: string | null;
+  telefono: string | null;
+  fotoUrl: string | null;
+}
+
 export interface Programa {
   id: string;
   nombre: string;
@@ -22,7 +29,8 @@ export interface Programa {
   updatedAt: string;
   empresa: { id: string; nombre: string } | null;
   // C-01: N:M — un programa puede tener varios facilitadores.
-  facilitadores: { id: string; nombre: string; email: string | null }[];
+  // HU-18: el admin recibe título, teléfono y la foto firmada (`fotoUrl`); `fotoKey` no sale.
+  facilitadores: FacilitadorPrograma[];
   _count: { sesiones: number; participantes: number };
 }
 

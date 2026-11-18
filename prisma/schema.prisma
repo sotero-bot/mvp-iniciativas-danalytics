@@ -275,6 +275,9 @@ model Usuario {
   estado                 String                   @default("activo")
   activo                 Boolean                  @default(true)
   idioma                 String? // HU-24: 'es' | 'pt' — idioma de los correos; null → 'es'
+  tituloAcademico        String? // HU-18: p. ej. "MSc. Ciencia de Datos" (solo lo carga el admin)
+  telefono               String? // HU-18: contacto del docente; lo ve SOLO el admin
+  fotoKey                String? // HU-18: key S3 usuarios/<id>/foto_perfil/...; nunca sale del admin
   // DEPRECADO (HU-14): texto libre migrado a areaId. Se elimina tras confirmar el backfill.
   area                   String?
   areaId                 String?

@@ -21,6 +21,15 @@ import { AppError } from '../../../shared/errors/AppError';
 import { MagicLinkService } from '../../auth/application/magic-link.service';
 import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../../auth/guards';
 import type { AuthUser } from '../../auth/guards';
+import { S3Service } from '../../storage/S3Service';
+import { conFotoUrl } from '../../storage/foto-usuario';
+import {
+  FOTO_MAX_BYTES,
+  FOTO_TIPOS,
+  formatoFotoValido,
+  normalizarTelefono,
+  normalizarTituloAcademico,
+} from '../application/perfil-docente';
 import { UsuarioClienteService } from '../../portal/application/usuario-cliente.service';
 
 const ADMIN_SLUG = 'danalytics_admin';
@@ -38,6 +47,8 @@ interface CreateUsuarioDto {
   area?: string | null; // DEPRECADO (HU-14): usar areaId
   areaId?: string | null;
   puedeIniciarSesion?: boolean;
+  tituloAcademico?: string | null; // HU-18
+  telefono?: string | null; // HU-18
 }
 
 interface UpdateUsuarioDto {
@@ -52,6 +63,9 @@ interface UpdateUsuarioDto {
   areaId?: string | null;
   puedeIniciarSesion?: boolean;
   activo?: boolean;
+  tituloAcademico?: string | null; // HU-18
+  telefono?: string | null; // HU-18
+  fotoKey?: string; // HU-18: key S3 devuelta por presign-foto
 }
 
 interface ResetPasswordDto {
@@ -67,6 +81,9 @@ const SELECT_PUBLIC = {
   googleId: true,
   googleEmailVerificado: true,
   cargo: true,
+  tituloAcademico: true, // HU-18
+  telefono: true, // HU-18 (solo admin)
+  fotoKey: true, // HU-18 (solo admin; el resto de roles recibe fotoUrl)
   area: true,
   areaId: true,
   areaCatalogo: { select: { id: true, nombre: true } },
@@ -104,6 +121,7 @@ export class AdminUsersController {
     private readonly prisma: PrismaService,
     private readonly magicLink: MagicLinkService,
     private readonly usuariosCliente?: UsuarioClienteService,
+    private readonly s3?: S3Service,
   ) {}
 
   @Get('roles')
@@ -197,11 +215,13 @@ export class AdminUsersController {
         }
       : SELECT_PUBLIC;
 
-    return this.prisma.usuario.findMany({
+    const usuarios = await this.prisma.usuario.findMany({
       where,
       select,
       orderBy: [{ activo: 'desc' }, { nombre: 'asc' }],
     });
+    // HU-18: vista previa de la foto (URL firmada, en lote y sin duplicados).
+    return conFotoUrl(this.s3, usuarios, { conservarKey: true });
   }
 
   @Post('usuarios/:id/enviar-invitacion')
@@ -226,7 +246,7 @@ export class AdminUsersController {
       select: SELECT_PUBLIC,
     });
     if (!usuario) throw new AppError('USUARIO_NOT_FOUND');
-    return usuario;
+    return this.conFoto(usuario);
   }
 
   @Post('usuarios')
@@ -275,6 +295,9 @@ export class AdminUsersController {
           roleId,
           puedeIniciarSesion: body.puedeIniciarSesion ?? (roleSlug !== 'participante_legacy'),
           cargo: body.cargo ?? null,
+          // HU-18: título y teléfono se aceptan al crear; la foto solo al editar (hace falta el id).
+          tituloAcademico: body.tituloAcademico === undefined ? null : normalizarTituloAcademico(body.tituloAcademico),
+          telefono: body.telefono === undefined ? null : normalizarTelefono(body.telefono),
           area: areaCatalogo?.nombre ?? body.area ?? null,
           areaId: areaCatalogo?.id ?? null,
           empresaId,
@@ -285,7 +308,7 @@ export class AdminUsersController {
       if (CLIENTE_SLUGS.has(roleSlug)) {
         await this.usuariosCliente?.sincronizarDesdeAdmin(created, actor?.sub ?? null);
       }
-      return created;
+      return this.conFoto(created);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         // RF-44/Plan 2 §4.4: el índice parcial de la BD garantiza un solo
@@ -338,6 +361,19 @@ export class AdminUsersController {
       }
     }
     if (body.cargo !== undefined) data.cargo = body.cargo ?? null;
+    // HU-18: perfil del docente (solo lo edita el admin).
+    if (body.tituloAcademico !== undefined) data.tituloAcademico = normalizarTituloAcademico(body.tituloAcademico);
+    if (body.telefono !== undefined) data.telefono = normalizarTelefono(body.telefono);
+    let fotoAnterior: string | null = null;
+    if (body.fotoKey !== undefined) {
+      if (existing.role?.slug !== 'facilitador') {
+        throw new AppError('VALIDATION_ERROR', { message: 'La foto de perfil solo aplica a facilitadores' });
+      }
+      if (body.fotoKey !== existing.fotoKey) {
+        data.fotoKey = await this.validarFotoSubida(id, body.fotoKey);
+        fotoAnterior = existing.fotoKey ?? null;
+      }
+    }
     if (body.area !== undefined) data.area = body.area ?? null;
     if (body.puedeIniciarSesion !== undefined) data.puedeIniciarSesion = body.puedeIniciarSesion;
     if (body.activo !== undefined) data.activo = body.activo;
@@ -372,7 +408,9 @@ export class AdminUsersController {
       if (updated && (eraCliente || esCliente)) {
         await this.usuariosCliente?.sincronizarDesdeAdmin(updated, actor?.sub ?? null);
       }
-      return updated;
+      // Solo tras guardar la nueva se borra la anterior (si falla el guardado no se pierde la vieja).
+      if (fotoAnterior) await this.borrarFotoSilencioso(fotoAnterior);
+      return updated ? await this.conFoto(updated) : updated;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         // Ver create(): reactivar/reasignar un cliente_admin con otro ya activo
@@ -384,6 +422,90 @@ export class AdminUsersController {
       }
       throw e;
     }
+  }
+
+  // HU-18: la foto del facilitador solo la carga el admin. Flujo: presign → PUT directo a S3 →
+  // PATCH con la `fotoKey`. El bucket es privado: la vista previa usa `fotoUrl` firmada.
+  @Post('usuarios/:id/presign-foto')
+  async presignFoto(@Param('id') id: string, @Body() body: { filename: string; contentType: string }) {
+    await this.assertFacilitadorParaFoto(id);
+    if (!body?.filename || !formatoFotoValido(body.filename, body.contentType)) {
+      throw new AppError('FOTO_FORMATO_INVALIDO');
+    }
+    const s3 = this.requireS3();
+    const key = s3.generateKey(this.prefijoFoto(s3, id, false), body.filename);
+    const uploadUrl = await s3.getPresignedPutUrl(key, body.contentType, 300);
+    return { uploadUrl, key };
+  }
+
+  @Delete('usuarios/:id/foto')
+  async quitarFoto(@Param('id') id: string) {
+    const existing = await this.prisma.usuario.findUnique({ where: { id }, select: { id: true, fotoKey: true } });
+    if (!existing) throw new AppError('USUARIO_NOT_FOUND');
+    if (existing.fotoKey) await this.borrarFotoSilencioso(existing.fotoKey);
+    const updated = await this.prisma.usuario.update({
+      where: { id },
+      data: { fotoKey: null },
+      select: SELECT_PUBLIC,
+    });
+    return this.conFoto(updated);
+  }
+
+  /** Carpeta S3 de las fotos de un usuario. Con `conRoot`, incluye `S3_ROOT_PREFIX` y la `/` final. */
+  private prefijoFoto(s3: S3Service, usuarioId: string, conRoot = true): string {
+    const base = `usuarios/${usuarioId}/foto_perfil`;
+    return conRoot ? `${s3.withRoot(base)}/` : base;
+  }
+
+  private requireS3(): S3Service {
+    if (!this.s3) throw new AppError('S3_NOT_CONFIGURED');
+    return this.s3;
+  }
+
+  private async assertFacilitadorParaFoto(id: string) {
+    const u = await this.prisma.usuario.findUnique({ where: { id }, select: { id: true, role: { select: { slug: true } } } });
+    if (!u) throw new AppError('USUARIO_NOT_FOUND');
+    if (u.role?.slug !== 'facilitador') {
+      throw new AppError('VALIDATION_ERROR', { message: 'La foto de perfil solo aplica a facilitadores' });
+    }
+  }
+
+  private async borrarFotoSilencioso(key: string) {
+    try {
+      await this.s3?.deleteObject(key);
+    } catch {
+      // Un objeto huérfano en S3 no debe tumbar la operación del admin.
+    }
+  }
+
+  /**
+   * Valida la `fotoKey` que el admin confirma tras subirla: pertenece a ESTE usuario, existe,
+   * es imagen permitida y pesa ≤ 2 MB. La URL de PUT no limita el tamaño: esta es la red real.
+   */
+  private async validarFotoSubida(usuarioId: string, fotoKey: unknown): Promise<string> {
+    const s3 = this.requireS3();
+    if (typeof fotoKey !== 'string' || !fotoKey.startsWith(this.prefijoFoto(s3, usuarioId))) {
+      throw new AppError('VALIDATION_ERROR', { message: 'fotoKey no pertenece a este usuario', details: { campo: 'fotoKey' } });
+    }
+    const meta = await s3.headObject(fotoKey);
+    if (!meta) {
+      throw new AppError('VALIDATION_ERROR', { message: 'La foto no existe en S3', details: { campo: 'fotoKey' } });
+    }
+    if (meta.contentLength > FOTO_MAX_BYTES) {
+      await this.borrarFotoSilencioso(fotoKey);
+      throw new AppError('FOTO_DEMASIADO_GRANDE');
+    }
+    if (meta.contentType && !FOTO_TIPOS[meta.contentType]) {
+      await this.borrarFotoSilencioso(fotoKey);
+      throw new AppError('FOTO_FORMATO_INVALIDO');
+    }
+    return fotoKey;
+  }
+
+  /** Añade `fotoUrl` firmada y conserva `fotoKey` (solo el admin la ve). */
+  private async conFoto<T extends { fotoKey?: string | null }>(usuario: T) {
+    const [r] = await conFotoUrl(this.s3, [usuario], { conservarKey: true });
+    return r;
   }
 
   @Post('usuarios/:id/reset-password')
