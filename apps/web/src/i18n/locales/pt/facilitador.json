@@ -174,5 +174,10 @@
     "presentaciones_col_estado": "Status",
     "presentaciones_col_entrega": "Entrega",
     "presentaciones_col_fecha": "Data de entrega"
+  },
+  "recursos": {
+    "titulo": "Recursos do programa",
+    "herramientas": "Ferramentas",
+    "personal": "Pessoal de apoio"
   }
 }

@@ -220,6 +220,31 @@ export class ActorSesionesController {
     };
   }
 
+  // HU-19: herramientas externas y personal de apoyo del programa. SOLO facilitador (decisión del
+  // usuario): el `@Roles` de clase admite también al estudiante, por eso se sobrescribe aquí.
+  // Lectura → assertProgramaAccessible; un facilitador ajeno recibe FORBIDDEN.
+  @Get('programas/:id/recursos')
+  @Roles('facilitador')
+  async recursosPrograma(@Param('id') programaId: string, @CurrentUser() actor: AuthUser) {
+    await this.scope.assertProgramaAccessible(this.prisma, actor, programaId);
+    return this.prisma.recursoPrograma.findMany({
+      where: { programaId },
+      select: {
+        id: true,
+        tipo: true,
+        nombre: true,
+        rol: true,
+        descripcion: true,
+        proveedor: true,
+        email: true,
+        telefono: true,
+        url: true,
+        orden: true,
+      },
+      orderBy: { orden: 'asc' },
+    });
+  }
+
   @Get('programas/:id/sesiones')
   async listSesiones(@Param('id') programaId: string, @CurrentUser() actor: AuthUser) {
     await this.scope.assertProgramaAccessible(this.prisma, actor, programaId);
@@ -237,7 +262,7 @@ export class ActorSesionesController {
         select: {
           timezone: true,
           // HU-18: sin teléfono (solo el admin lo ve); la foto sale como `fotoUrl` firmada.
-          facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, fotoKey: true } } } },
+        facilitadores: { select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, fotoKey: true } } } },
         },
       }),
     ]);

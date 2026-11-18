@@ -13,6 +13,9 @@ import { ProgramaDetailDrawer } from './ProgramaDetailDrawer';
 import { MatriculaModal } from './MatriculaModal';
 import type { EstadoPrograma, EmpresaLite, FacilitadorLite, Programa, PlantillaGlobalLite, FormState } from './programas.types';
 import { TIPOS_SNAPSHOT } from './programas.types';
+import { ApiError } from '../../shared/api/fetchWithErrorMapping';
+import { errorDesdeApi, recursoDesdeApi, recursosParaEnviar, validarRecursosForm } from './recursosPrograma';
+import type { ErroresRecursos } from './recursosPrograma';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -48,6 +51,7 @@ const emptyForm: FormState = {
   fechaInicio: '',
   fechaFin: '',
   modelosIa: [],
+  recursos: [],
   traduccionesPt: { nombre: '', descripcion: '' },
   plantillaSeleccion: {},
 };
@@ -69,6 +73,8 @@ export function ProgramasPage() {
   const [editing, setEditing] = useState<Programa | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  // HU-19: errores por tarjeta de recurso (validación local o respuesta del servidor).
+  const [erroresRecursos, setErroresRecursos] = useState<ErroresRecursos>({});
   const [deleteModal, setDeleteModal] = useState<Programa | null>(null);
   const [detailOpen, setDetailOpen] = useState<Programa | null>(null);
   // Matrícula rápida desde la lista, sin abrir el panel del programa.
@@ -124,12 +130,14 @@ export function ProgramasPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setErroresRecursos({});
     setForm({ ...emptyForm, plantillaSeleccion: defaultPlantillaSeleccion(plantillasGlobales) });
     setModalOpen(true);
   };
 
   const openEdit = async (p: Programa) => {
     setEditing(p);
+    setErroresRecursos({});
     const baseForm: FormState = {
       nombre: p.nombre,
       descripcion: p.descripcion ?? '',
@@ -143,6 +151,7 @@ export function ProgramasPage() {
       fechaInicio: p.fechaInicio ? p.fechaInicio.slice(0, 10) : '',
       fechaFin: p.fechaFin ? p.fechaFin.slice(0, 10) : '',
       modelosIa: p.modelosIa ?? [],
+      recursos: (p.recursos ?? []).map(recursoDesdeApi),
       traduccionesPt: { nombre: '', descripcion: '' },
       plantillaSeleccion: {}, // no aplica al editar (el snapshot ya está tomado)
     };
@@ -167,6 +176,13 @@ export function ProgramasPage() {
     e.preventDefault();
     // El modal muestra el error junto al grupo; aquí solo se evita el envío.
     if (form.modelosIa.length === 0) return;
+    // HU-19: validación local de los recursos; el servidor revalida.
+    const errores = validarRecursosForm(form.recursos);
+    setErroresRecursos(errores);
+    if (Object.keys(errores).length > 0) {
+      toast.error(t('admin:programas.recursos.errores.revisa'));
+      return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -182,6 +198,7 @@ export function ProgramasPage() {
         fechaInicio: form.fechaInicio || null,
         fechaFin: form.fechaFin || null,
         modelosIa: form.modelosIa,
+        recursos: recursosParaEnviar(form.recursos), // HU-19: en el PATCH reemplaza el conjunto
         // RF-46: plantillas globales elegidas (una por tipo). Solo se envía al crear.
         plantillaGlobalIds: Object.values(form.plantillaSeleccion).filter(Boolean),
       };
@@ -223,6 +240,9 @@ export function ProgramasPage() {
       setModalOpen(false);
       load();
     } catch (err) {
+      // HU-19: si el error es de un recurso, se marca la tarjeta y el campo correctos.
+      const enRecurso = err instanceof ApiError ? errorDesdeApi(err.details, err.code) : null;
+      if (enRecurso) setErroresRecursos({ [enRecurso.indice]: { [enRecurso.campo]: enRecurso.clave } });
       toast.error(translateError(err));
     } finally {
       setSaving(false);
@@ -435,6 +455,8 @@ export function ProgramasPage() {
           facilitadores={facilitadores}
           plantillasGlobales={plantillasGlobales}
           saving={saving}
+          erroresRecursos={erroresRecursos}
+          onRecursosChange={() => setErroresRecursos({})}
           onClose={() => setModalOpen(false)}
           onSubmit={submit}
         />
@@ -444,6 +466,7 @@ export function ProgramasPage() {
         <ProgramaDetailDrawer
           programaId={detailOpen.id}
           onClose={() => setDetailOpen(null)}
+          onEditar={() => { const p = detailOpen; setDetailOpen(null); openEdit(p); }}
         />
       )}
 

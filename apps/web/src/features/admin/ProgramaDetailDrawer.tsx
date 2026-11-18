@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { DocenteInline } from '../../components/DocenteInline';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
-import { StatusBadge, Loading, EmptyState } from '../../components/ui';
+import { StatusBadge, Loading, EmptyState, Button } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import type { Programa, Sesion, Grupo } from './programas.types';
 import { SesionFormModal } from './SesionFormModal';
@@ -11,6 +11,8 @@ import { GrupoFormModal } from './GrupoFormModal';
 import { MoverMiembroModal } from '../../components/MoverMiembroModal';
 import { ReemplazarMiembroModal } from '../../components/ReemplazarMiembroModal';
 import { MatriculaModal } from './MatriculaModal';
+import { RecursosProgramaLista } from '../../components/RecursosProgramaLista';
+import { MODELOS_IA } from '../../shared/modelosIa';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -40,11 +42,12 @@ interface ProgramaDetail extends Programa {
 }
 
 export function ProgramaDetailDrawer({
-  programaId, onClose,
-}: { programaId: string; onClose: () => void }) {
+  programaId, onClose, onEditar,
+}: { programaId: string; onClose: () => void; onEditar?: () => void }) {
   const { t, i18n } = useTranslation(['admin', 'common', 'programa']);
   const [programa, setPrograma] = useState<ProgramaDetail | null>(null);
   const [tab, setTab] = useState<'sesiones' | 'participantes' | 'grupos'>('sesiones');
+  const [recursosAbiertos, setRecursosAbiertos] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sesionModalOpen, setSesionModalOpen] = useState(false);
   const [editingSesion, setEditingSesion] = useState<Sesion | null>(null);
@@ -218,19 +221,83 @@ export function ProgramaDetailDrawer({
           }}>×</button>
         </div>
 
-        {/* HU-18: docentes con foto, título, correo y teléfono (el teléfono solo lo ve el admin). */}
-        {!loading && programa && programa.facilitadores.length > 0 && (
-          <section aria-label={t('admin:programas.docentes')} style={{ marginBottom: 'var(--space-4)' }}>
-            <h3 className="eyebrow" style={{ margin: '0 0 var(--space-2)' }}>{t('admin:programas.docentes')}</h3>
-            <div className="docentes-fila">
-              {programa.facilitadores.map(f => (
-                <DocenteInline key={f.id} nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="md">
-                  {f.email && <a className="docente-contacto" href={`mailto:${f.email}`}>{f.email}</a>}
-                  {f.telefono && <span className="docente-contacto">{f.telefono}</span>}
-                </DocenteInline>
-              ))}
-            </div>
-          </section>
+        {/* HU-19 (G20): información básica del curso y recursos (solo lectura). */}
+        {!loading && programa && (
+          <>
+            <dl className="drawer-info-basica" aria-label={t('admin:programas.info_basica')}>
+              <div>
+                <dt>{t('admin:programas.modelos_ia')}</dt>
+                <dd>
+                  {(programa.modelosIa ?? [])
+                    .map(v => MODELOS_IA.find(m => m.valor === v)?.etiqueta ?? v)
+                    .join(', ') || '—'}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('admin:programas.sesiones_info')}</dt>
+                <dd>
+                  {programa.totalSesionesEsperadas != null
+                    ? t('admin:programas.sesiones_valor', { registradas: programa.sesiones.length, total: programa.totalSesionesEsperadas })
+                    : `${programa.sesiones.length} · ${t('admin:programas.sin_total')}`}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('admin:programas.coordinador_cliente')}</dt>
+                <dd>
+                  {programa.coordinadorCliente
+                    ? <>{programa.coordinadorCliente.nombre}{programa.coordinadorCliente.email && <> · {programa.coordinadorCliente.email}</>}</>
+                    : t('admin:programas.sin_coordinador')}
+                </dd>
+              </div>
+            </dl>
+            {/* HU-18: docentes con foto, título, correo y teléfono (el teléfono solo lo ve el admin). */}
+            {programa.facilitadores.length > 0 && (
+              <section aria-label={t('admin:programas.docentes')} style={{ marginBottom: 'var(--space-4)' }}>
+                <h3 className="eyebrow" style={{ margin: '0 0 var(--space-2)' }}>{t('admin:programas.docentes')}</h3>
+                <div className="docentes-fila">
+                  {programa.facilitadores.map(f => (
+                    <DocenteInline key={f.id} nombre={f.nombre} tituloAcademico={f.tituloAcademico} fotoUrl={f.fotoUrl} size="md">
+                      {f.email && <a className="docente-contacto" href={`mailto:${f.email}`}>{f.email}</a>}
+                      {f.telefono && <span className="docente-contacto">{f.telefono}</span>}
+                    </DocenteInline>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section className="recursos-editor" aria-labelledby="recursos-drawer-titulo" style={{ marginBottom: 16 }}>
+              <div className="recursos-editor-toggle" style={{ justifyContent: 'space-between', cursor: 'default' }}>
+                <button
+                  type="button"
+                  onClick={() => setRecursosAbiertos(a => !a)}
+                  aria-expanded={recursosAbiertos}
+                  aria-controls="recursos-drawer-cuerpo"
+                  style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', background: 'none', border: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                >
+                  <span id="recursos-drawer-titulo" className="recursos-editor-titulo">{t('admin:programas.recursos.titulo')}</span>
+                  <span className="count-badge">{programa.recursos?.length ?? 0}</span>
+                  <span aria-hidden="true" className="recursos-editor-chevron" style={{ marginLeft: 0 }}>{recursosAbiertos ? '−' : '+'}</span>
+                </button>
+                {onEditar && (
+                  <Button type="button" variant="secondary" size="sm" onClick={onEditar}>
+                    {t('admin:programas.recursos.editar')}
+                  </Button>
+                )}
+              </div>
+              {recursosAbiertos && (
+                <div id="recursos-drawer-cuerpo" className="recursos-editor-cuerpo">
+                  {(programa.recursos?.length ?? 0) === 0 ? (
+                    <EmptyState title={t('admin:programas.recursos.sin_recursos')} />
+                  ) : (
+                    <RecursosProgramaLista
+                      recursos={programa.recursos ?? []}
+                      tituloHerramientas={t('admin:programas.recursos.herramientas')}
+                      tituloPersonal={t('admin:programas.recursos.personal')}
+                    />
+                  )}
+                </div>
+              )}
+            </section>
+          </>
         )}
 
         <div style={{ display: 'flex', gap: 4, marginBottom: 16 }}>

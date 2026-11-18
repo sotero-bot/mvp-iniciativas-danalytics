@@ -366,8 +366,36 @@ model Programa {
   respuestasFormulario RespuestaFormulario[]
   presentacionesFinales PresentacionFinal[]
   asignacionesCliente   UsuarioClientePrograma[] // C-07: usuario_cliente ve solo programas asignados
+  recursos              RecursoPrograma[]        // HU-19: herramientas externas y personal de apoyo
 
   @@index([empresaId, estado])
+}
+
+enum TipoRecursoPrograma {
+  herramienta
+  persona
+}
+
+// HU-19: recursos externos que el programa necesita — herramientas (licencias, plataformas)
+// y personal de apoyo (traductor, consultor externo). Informativo: una persona aquí NO es un
+// Usuario de la plataforma y no inicia sesión. Visible solo para admin y facilitador.
+model RecursoPrograma {
+  id          String              @id @default(uuid())
+  programaId  String
+  tipo        TipoRecursoPrograma
+  nombre      String
+  rol         String?
+  descripcion String?             @db.Text
+  proveedor   String?
+  email       String?
+  telefono    String?
+  url         String?
+  orden       Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  programa    Programa            @relation(fields: [programaId], references: [id], onDelete: Cascade)
+
+  @@index([programaId, orden])
 }
 
 // C-01: un programa puede tener varios facilitadores (aclaración 2026-07-14).

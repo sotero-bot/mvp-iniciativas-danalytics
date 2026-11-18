@@ -4,6 +4,8 @@ import { Modal, Field, InfoTooltip } from '../../components/ui';
 import type { EstadoPrograma, EmpresaLite, FacilitadorLite, Programa, PlantillaGlobalLite, FormState } from './programas.types';
 import { TIPOS_SNAPSHOT } from './programas.types';
 import { MODELOS_IA } from '../../shared/modelosIa';
+import { RecursosProgramaEditor } from './RecursosProgramaEditor';
+import type { ErroresRecursos } from './recursosPrograma';
 
 // ─────────────────────────────────────────────────────────────
 // Modal de creación/edición
@@ -16,12 +18,14 @@ interface ProgramaFormModalProps {
   facilitadores: FacilitadorLite[];
   plantillasGlobales: PlantillaGlobalLite[];
   saving: boolean;
+  erroresRecursos: ErroresRecursos; // HU-19
+  onRecursosChange: () => void; // HU-19: limpia los errores al editar la lista
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
 
 export function ProgramaFormModal({
-  form, setForm, editing, empresas, facilitadores, plantillasGlobales, saving, onClose, onSubmit,
+  form, setForm, editing, empresas, facilitadores, plantillasGlobales, saving, erroresRecursos, onRecursosChange, onClose, onSubmit,
 }: ProgramaFormModalProps) {
   const { t } = useTranslation(['admin', 'common', 'programa', 'formularios']);
   const [langTab, setLangTab] = useState<'es' | 'pt'>('es');
@@ -226,6 +230,13 @@ export function ProgramaFormModal({
               <input type="date" className="input" value={form.fechaFin} onChange={e => setForm(f => ({ ...f, fechaFin: e.target.value }))} />
             </Field>
           </div>
+
+          {/* HU-19: herramientas externas y personal de apoyo (alta y edición). */}
+          <RecursosProgramaEditor
+            recursos={form.recursos}
+            errores={erroresRecursos}
+            onChange={recursos => { setForm(f => ({ ...f, recursos })); onRecursosChange(); }}
+          />
 
           {/* RF-46: selección de plantillas del snapshot — solo al crear (después el
               snapshot es inmutable). Una por tipo, opcional, default última versión. */}

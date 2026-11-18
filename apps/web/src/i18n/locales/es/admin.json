@@ -436,6 +436,54 @@
       "retos_contador": "{{entregados}} de {{total}} grupos han entregado el reto"
     },
     "list_title": "Programas registrados",
+    "recursos": {
+      "titulo": "Recursos del programa",
+      "editar": "Editar recursos",
+      "hint": "Herramientas externas y personal de apoyo (p. ej. traductor) que necesita el programa.",
+      "add_herramienta": "Añadir herramienta",
+      "add_persona": "Añadir persona",
+      "tipo": {
+        "herramienta": "Herramienta",
+        "persona": "Personal de apoyo"
+      },
+      "campos": {
+        "nombre": "Nombre",
+        "rol": "Rol / uso",
+        "descripcion": "Para qué se necesita",
+        "proveedor": "Proveedor",
+        "email": "Correo",
+        "telefono": "Teléfono",
+        "url": "Enlace"
+      },
+      "opcional": "(opcional)",
+      "quitar": "Quitar",
+      "subir": "Subir",
+      "bajar": "Bajar",
+      "tarjeta": "Recurso {{n}} de {{total}}",
+      "vacio": "Aún no hay recursos. Añade una herramienta o una persona de apoyo.",
+      "sin_recursos": "Este programa no tiene recursos registrados.",
+      "contador": "{{n}} de {{max}}",
+      "tope": "Alcanzaste el máximo de {{max}} recursos.",
+      "herramientas": "Herramientas",
+      "personal": "Personal de apoyo",
+      "errores": {
+        "nombre_requerido": "El nombre es obligatorio.",
+        "nombre_largo": "El nombre no puede superar 120 caracteres.",
+        "email_invalido": "El correo no tiene un formato válido.",
+        "telefono_invalido": "El teléfono solo admite números, +, paréntesis, guiones y espacios (máx. 30).",
+        "url_invalida": "El enlace no es válido. Debe empezar por http:// o https://.",
+        "campo_invalido": "El valor no es válido o es demasiado largo.",
+        "demasiados": "Un programa admite como máximo 30 recursos.",
+        "revisa": "Revisa los recursos del programa: hay campos con errores."
+      }
+    },
+    "coordinador_cliente": "Coordinador del cliente",
+    "sin_coordinador": "Sin coordinador asignado",
+    "info_basica": "Información básica",
+    "modelos_ia": "Modelos de IA",
+    "sesiones_info": "Número de sesiones",
+    "sesiones_valor": "{{registradas}} registradas de {{total}}",
+    "sin_total": "Sin definir",
     "docentes": "Docentes"
   },
   "dashboard": {

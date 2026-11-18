@@ -6,6 +6,8 @@ import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWit
 import { Breadcrumb, PageHeader, Button, Loading, EmptyState, Alert, StatusBadge } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import { formatFechaHora } from '../../shared/formatDate';
+import { RecursosProgramaLista } from '../../components/RecursosProgramaLista';
+import type { RecursoPrograma } from '../admin/recursosPrograma';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -58,6 +60,8 @@ export function FacilitadorSesionesPage() {
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [loadingResumen, setLoadingResumen] = useState(false);
   const [exportando, setExportando] = useState(false);
+  // HU-19: herramientas externas y personal de apoyo; si no hay, el panel no aparece.
+  const [recursos, setRecursos] = useState<RecursoPrograma[]>([]);
 
   const load = () => {
     setLoading(true);
@@ -77,6 +81,14 @@ export function FacilitadorSesionesPage() {
       .then(setResumen)
       .catch((err) => toast.error(translateError(err)))
       .finally(() => setLoadingResumen(false));
+  }, [programaId]);
+
+  useEffect(() => {
+    setRecursos([]);
+    fetchWithErrorMapping(`${API_URL}/programas/${programaId}/recursos`)
+      .then((res) => res.json())
+      .then((data: RecursoPrograma[]) => setRecursos(Array.isArray(data) ? data : []))
+      .catch(() => {}); // panel complementario: un fallo no bloquea la vista
   }, [programaId]);
 
   const exportarAsistencia = async () => {
@@ -152,6 +164,21 @@ export function FacilitadorSesionesPage() {
         </div>
       )}
       <div className="home-stack">
+      {recursos.length > 0 && (
+        <div className="section-card home-panel">
+          <div className="section-card-header">
+            <span className="section-card-title">{t('facilitador:recursos.titulo')}</span>
+            <span className="count-badge">{recursos.length}</span>
+          </div>
+          <div className="section-card-body">
+            <RecursosProgramaLista
+              recursos={recursos}
+              tituloHerramientas={t('facilitador:recursos.herramientas')}
+              tituloPersonal={t('facilitador:recursos.personal')}
+            />
+          </div>
+        </div>
+      )}
       <div className="section-card home-panel">
         <div className="section-card-header">
           <span className="section-card-title">{t('facilitador:sesiones.list_title')}</span>

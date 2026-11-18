@@ -1,3 +1,5 @@
+import type { RecursoForm, RecursoPrograma } from './recursosPrograma';
+
 export type EstadoPrograma = 'borrador' | 'activo' | 'finalizado' | 'cancelado';
 
 export interface EmpresaLite { id: string; nombre: string; }
@@ -31,6 +33,10 @@ export interface Programa {
   // C-01: N:M — un programa puede tener varios facilitadores.
   // HU-18: el admin recibe título, teléfono y la foto firmada (`fotoUrl`); `fotoKey` no sale.
   facilitadores: FacilitadorPrograma[];
+  // HU-19: herramientas externas y personal de apoyo (solo admin/facilitador).
+  recursos?: RecursoPrograma[];
+  // HU-19 (G20): cliente_admin activo de la empresa; solo viene en el detalle del admin.
+  coordinadorCliente?: { id: string; nombre: string; email: string | null } | null;
   _count: { sesiones: number; participantes: number };
 }
 
@@ -63,6 +69,7 @@ export interface FormState {
   fechaInicio: string;
   fechaFin: string;
   modelosIa: string[]; // obligatorio, mínimo 1
+  recursos: RecursoForm[]; // HU-19
   traduccionesPt: TraduccionCampos;
   // RF-46: plantilla global elegida por tipo (''=ninguna). Solo aplica al crear.
   plantillaSeleccion: Record<string, string>;

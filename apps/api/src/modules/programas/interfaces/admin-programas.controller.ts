@@ -40,6 +40,7 @@ import { startOfNextDayInTimeZone, dayNumberInTimeZone } from '../../../shared/u
 import { SnapshotFormulariosService } from '../../formularios/application/snapshot-formularios.service';
 import { agruparAreas, claveArea, normalizarNombreArea } from '../../organization/application/areas';
 import { esModeloIaValido } from '../../../shared/catalogos/modelos-ia';
+import { normalizarRecursos, type RecursoProgramaDto } from '../application/recursos-programa';
 
 const FACILITADOR_SLUG = 'facilitador';
 const ESTUDIANTE_SLUG = 'estudiante';
@@ -68,6 +69,8 @@ interface CreateProgramaDto {
   plantillaGlobalIds?: string[];
   // Modelos de IA del programa (catálogo MODELOS_IA). Obligatorio, mínimo 1.
   modelosIa: string[];
+  // HU-19: herramientas externas y personal de apoyo (opcional).
+  recursos?: RecursoProgramaDto[];
 }
 
 interface UpdateProgramaDto {
@@ -83,6 +86,7 @@ interface UpdateProgramaDto {
   presentacionDesdeSesion?: number | null; // RF-32
   activo?: boolean;
   modelosIa?: string[]; // si viene, reemplaza la lista; mínimo 1
+  recursos?: RecursoProgramaDto[]; // HU-19: si viene, reemplaza el conjunto (y [] los quita todos)
 }
 
 interface CreateSesionDto {
@@ -163,6 +167,8 @@ const PROGRAMA_SELECT = {
     // HU-18: título, teléfono y foto del docente (el admin ve el teléfono; la foto sale como `fotoUrl`).
     select: { usuario: { select: { id: true, nombre: true, email: true, tituloAcademico: true, telefono: true, fotoKey: true } } },
   },
+  // HU-19: herramientas externas y personal de apoyo (solo admin; no va a estudiante ni portal).
+  recursos: { orderBy: { orden: 'asc' } },
   _count: { select: { sesiones: true, participantes: true } },
 } satisfies Prisma.ProgramaSelect;
 
@@ -370,8 +376,15 @@ export class AdminProgramasController {
     });
     if (!programa) throw new AppError('PROGRAMA_NOT_FOUND');
 
+    // HU-19 (G20): coordinador del cliente = el `cliente_admin` activo de la empresa (uno por empresa).
+    const coordinador = await this.prisma.usuarioCliente.findFirst({
+      where: { empresaId: programa.empresaId, activo: true, usuario: { role: { slug: 'cliente_admin' } } },
+      select: { usuario: { select: { id: true, nombre: true, email: true } } },
+    });
+    const coordinadorCliente = coordinador?.usuario ?? null;
+
     const [conFoto] = await conFotoUrlEnProgramas(this.s3, [programa]);
-    if (!locale || locale === 'es') return shapePrograma(conFoto);
+    if (!locale || locale === 'es') return { ...shapePrograma(conFoto), coordinadorCliente };
     const [progOverlay, sesionOverlay] = await Promise.all([
       this.translations.applyOverlay('Programa', [programa.id], locale, PROGRAMA_TRANS_FIELDS),
       this.translations.applyOverlay(
@@ -383,6 +396,7 @@ export class AdminProgramasController {
     ]);
     return {
       ...shapePrograma(this.applyProgramaOverlay(conFoto, progOverlay)),
+      coordinadorCliente,
       sesiones: programa.sesiones.map(s => this.applySesionOverlay(s, sesionOverlay)),
     };
   }
@@ -433,6 +447,8 @@ export class AdminProgramasController {
   @Post('programas')
   async createPrograma(@Body() body: CreateProgramaDto) {
     const modelosIa = this.normalizarModelosIa(body.modelosIa);
+    // HU-19: valida antes de tocar la BD.
+    const recursos = normalizarRecursos(body.recursos);
     // C-01: N:M — valida cada facilitador (puede venir vacío; se asignan luego).
     const facilitadorIds = [...new Set(body.facilitadorIds ?? [])];
     for (const fid of facilitadorIds) await this.assertFacilitador(fid);
@@ -456,6 +472,7 @@ export class AdminProgramasController {
           facilitadores: facilitadorIds.length
             ? { create: facilitadorIds.map((usuarioId) => ({ usuarioId })) }
             : undefined,
+          recursos: recursos.length ? { create: recursos } : undefined,
         },
         select: PROGRAMA_SELECT,
       });
@@ -490,6 +507,8 @@ export class AdminProgramasController {
     const existing = await this.prisma.programa.findUnique({ where: { id } });
     if (!existing) throw new AppError('PROGRAMA_NOT_FOUND');
     const modelosIa = body.modelosIa !== undefined ? this.normalizarModelosIa(body.modelosIa) : undefined;
+    // HU-19: `undefined` = no tocar; `[]` = quitar todos.
+    const recursos = body.recursos !== undefined ? normalizarRecursos(body.recursos) : undefined;
     let facilitadorIds: string[] | undefined;
     if (body.facilitadorIds !== undefined) {
       facilitadorIds = [...new Set(body.facilitadorIds)];
@@ -518,6 +537,10 @@ export class AdminProgramasController {
         deleteMany: {},
         create: facilitadorIds.map((usuarioId) => ({ usuarioId })),
       };
+    }
+    // HU-19: reemplaza el conjunto completo de recursos.
+    if (recursos !== undefined) {
+      data.recursos = { deleteMany: {}, create: recursos };
     }
     if (body.timezone !== undefined) data.timezone = body.timezone;
     if (body.diasGracia !== undefined) data.diasGracia = body.diasGracia;
