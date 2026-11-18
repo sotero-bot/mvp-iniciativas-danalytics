@@ -3,9 +3,13 @@ import { Controller, Get, Headers } from '@nestjs/common';
 import { PrismaService } from '../../../prisma.service';
 import { EmailService } from '../../email/email.service';
 import { AppError } from '../../../shared/errors/AppError';
+
+import { VENTANA_MS, sesionesADesbloquearEnVentana } from '../application/material-ventana';
+import { esIdioma } from '../../../shared/utils/idioma';
 import { RecordatoriosService } from '../application/recordatorios.service';
 
-const VENTANA_MS = 60 * 60 * 1000; // el cron corre cada hora (granularidad mínima de Vercel Cron)
+// HU-24 B.1: el cron corre una vez al día (vercel.json); 26 h = 24 h + 2 h de solape, cubiertas
+// por el dedupe por sesión.
 
 /**
  * HU-06: `GET internal/jobs/recordatorios` (cron diario, 13:00 UTC) delega en `RecordatoriosService`
@@ -43,10 +47,11 @@ export class InternalJobsController {
     const now = new Date();
     const ventanaInicio = new Date(now.getTime() - VENTANA_MS);
 
-    const sesiones = await this.prisma.sesion.findMany({
+    const candidatas = await this.prisma.sesion.findMany({
       where: { materialDesbloqueoEn: { gte: ventanaInicio, lte: now } },
       select: {
         id: true,
+        materialDesbloqueoEn: true,
         numeroSesion: true,
         programaId: true,
         programa: {
@@ -55,37 +60,49 @@ export class InternalJobsController {
             activo: true,
             participantes: {
               where: { activo: true },
-              select: { usuarioId: true, usuario: { select: { nombre: true, email: true } } },
+              select: {
+                usuarioId: true,
+                usuario: { select: { nombre: true, email: true, idioma: true } },
+              },
             },
           },
         },
       },
     });
 
+    const sesiones = sesionesADesbloquearEnVentana(candidatas, now);
+
+    // Dedupe por (usuario, sesión), para siempre: UNA consulta en vez de una por participante.
+    const previas = sesiones.length
+      ? await this.prisma.notificacionEmail.findMany({
+          where: {
+            tipo: 'material_disponible',
+            sesionId: { in: sesiones.map((s) => s.id) },
+          },
+          select: { usuarioId: true, sesionId: true },
+        })
+      : [];
+    const yaNotificados = new Set(previas.map((n) => `${n.usuarioId}:${n.sesionId}`));
+
     let notificados = 0;
     for (const sesion of sesiones) {
       if (!sesion.programa.activo) continue;
       for (const participante of sesion.programa.participantes) {
-        const yaNotificado = await this.prisma.notificacionEmail.findFirst({
-          where: {
-            tipo: 'material_disponible',
-            usuarioId: participante.usuarioId,
-            programaId: sesion.programaId,
-            createdAt: { gte: ventanaInicio },
-          },
-        });
-        if (yaNotificado) continue;
+        const clave = `${participante.usuarioId}:${sesion.id}`;
+        if (yaNotificados.has(clave)) continue;
+        if (!participante.usuario.email) continue;
         try {
           await this.email.sendMaterialDisponible(
             participante.usuario.email,
-            'es',
+            esIdioma(participante.usuario.idioma) ? participante.usuario.idioma : 'es',
             {
               nombreUsuario: participante.usuario.nombre,
               programa: sesion.programa.nombre,
               numeroSesion: sesion.numeroSesion,
             },
-            { programaId: sesion.programaId, usuarioId: participante.usuarioId },
+            { programaId: sesion.programaId, usuarioId: participante.usuarioId, sesionId: sesion.id },
           );
+          yaNotificados.add(clave);
           notificados++;
         } catch (err) {
           console.error('[material-disponible] fallo al notificar:', err);

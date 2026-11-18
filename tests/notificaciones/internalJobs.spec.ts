@@ -20,7 +20,7 @@ afterEach(() => {
 function buildController(overrides: Record<string, unknown> = {}) {
   const prismaMock = {
     sesion: { findMany: vi.fn().mockResolvedValue([]) },
-    notificacionEmail: { findFirst: vi.fn().mockResolvedValue(null) },
+    notificacionEmail: { findMany: vi.fn().mockResolvedValue([]) },
     ...overrides,
   };
   const emailStub = { sendMaterialDisponible: vi.fn().mockResolvedValue(undefined) };
@@ -51,10 +51,11 @@ describe('InternalJobsController.notificarMaterialDisponible', () => {
             id: 's1',
             numeroSesion: 2,
             programaId: 'p1',
+            materialDesbloqueoEn: new Date(Date.now() - 60 * 60 * 1000),
             programa: {
               nombre: 'Programa X',
               activo: true,
-              participantes: [{ usuarioId: 'u1', usuario: { nombre: 'Ana', email: 'ana@x.com' } }],
+              participantes: [{ usuarioId: 'u1', usuario: { nombre: 'Ana', email: 'ana@x.com', idioma: null } }],
             },
           },
         ]),
@@ -66,32 +67,108 @@ describe('InternalJobsController.notificarMaterialDisponible', () => {
       'ana@x.com',
       'es',
       expect.objectContaining({ nombreUsuario: 'Ana', numeroSesion: 2 }),
-      { programaId: 'p1', usuarioId: 'u1' },
+      { programaId: 'p1', usuarioId: 'u1', sesionId: 's1' },
     );
   });
 
-  it('no duplica el envío si ya existe una NotificacionEmail reciente para ese usuario', async () => {
+  it('no duplica el envío si ya existe una NotificacionEmail para ese usuario y esa sesión', async () => {
+    const { controller, emailStub } = buildController({
+      sesion: { findMany: vi.fn().mockResolvedValue([sesion('s1', 2, [participante('u1', 'Ana')])]) },
+      notificacionEmail: { findMany: vi.fn().mockResolvedValue([{ usuarioId: 'u1', sesionId: 's1' }]) },
+    });
+    const r = await controller.notificarMaterialDisponible('Bearer test-secret');
+    expect(emailStub.sendMaterialDisponible).not.toHaveBeenCalled();
+    expect(r.notificados).toBe(0);
+  });
+
+  it('dos sesiones del mismo programa en la ventana → dos correos por estudiante', async () => {
     const { controller, emailStub } = buildController({
       sesion: {
         findMany: vi.fn().mockResolvedValue([
-          {
-            id: 's1',
-            numeroSesion: 2,
-            programaId: 'p1',
-            programa: {
-              nombre: 'Programa X',
-              activo: true,
-              participantes: [{ usuarioId: 'u1', usuario: { nombre: 'Ana', email: 'ana@x.com' } }],
-            },
-          },
+          sesion('s1', 1, [participante('u1', 'Ana')]),
+          sesion('s2', 2, [participante('u1', 'Ana')]),
         ]),
       },
-      notificacionEmail: { findFirst: vi.fn().mockResolvedValue({ id: 'existing' }) },
+    });
+    const r = await controller.notificarMaterialDisponible('Bearer test-secret');
+    expect(emailStub.sendMaterialDisponible).toHaveBeenCalledTimes(2);
+    expect(r.notificados).toBe(2);
+  });
+
+  it('segunda ejecución → cero nuevos (dedupe por sesión)', async () => {
+    const enviadas: { usuarioId: string; sesionId: string }[] = [];
+    const { controller, emailStub } = buildController({
+      sesion: {
+        findMany: vi.fn().mockResolvedValue([
+          sesion('s1', 1, [participante('u1', 'Ana')]),
+          sesion('s2', 2, [participante('u1', 'Ana')]),
+        ]),
+      },
+      notificacionEmail: { findMany: vi.fn().mockImplementation(async () => [...enviadas]) },
+    });
+    emailStub.sendMaterialDisponible.mockImplementation(async (_to: string, _l: string, _v: any, refs: any) => {
+      enviadas.push({ usuarioId: refs.usuarioId, sesionId: refs.sesionId });
+    });
+    expect((await controller.notificarMaterialDisponible('Bearer test-secret')).notificados).toBe(2);
+    expect((await controller.notificarMaterialDisponible('Bearer test-secret')).notificados).toBe(0);
+    expect(emailStub.sendMaterialDisponible).toHaveBeenCalledTimes(2);
+  });
+
+  it('el dedupe es UNA consulta (sin N+1) filtrada por tipo y sesiones', async () => {
+    const { controller, prismaMock } = buildController({
+      sesion: {
+        findMany: vi.fn().mockResolvedValue([
+          sesion('s1', 1, [participante('u1', 'Ana'), participante('u2', 'Luis')]),
+          sesion('s2', 2, [participante('u1', 'Ana'), participante('u2', 'Luis')]),
+        ]),
+      },
     });
     await controller.notificarMaterialDisponible('Bearer test-secret');
-    expect(emailStub.sendMaterialDisponible).not.toHaveBeenCalled();
+    const nf = (prismaMock as any).notificacionEmail.findMany;
+    expect(nf).toHaveBeenCalledTimes(1);
+    expect(nf.mock.calls[0][0].where).toMatchObject({
+      tipo: 'material_disponible',
+      sesionId: { in: ['s1', 's2'] },
+    });
+  });
+
+  it("usa el idioma del usuario: 'pt' → 'pt'; null → 'es'", async () => {
+    const { controller, emailStub } = buildController({
+      sesion: {
+        findMany: vi.fn().mockResolvedValue([
+          sesion('s1', 1, [participante('u1', 'Ana', 'pt'), participante('u2', 'Luis', null)]),
+        ]),
+      },
+    });
+    await controller.notificarMaterialDisponible('Bearer test-secret');
+    const langs = emailStub.sendMaterialDisponible.mock.calls.map((c: any[]) => [c[0], c[1]]);
+    expect(langs).toEqual([
+      ['ana@x.com', 'pt'],
+      ['luis@x.com', 'es'],
+    ]);
+  });
+
+  it('consulta las sesiones con la ventana de 26 h', async () => {
+    const { controller, prismaMock } = buildController();
+    await controller.notificarMaterialDisponible('Bearer test-secret');
+    const { gte, lte } = (prismaMock as any).sesion.findMany.mock.calls[0][0].where.materialDesbloqueoEn;
+    expect(lte.getTime() - gte.getTime()).toBe(26 * 60 * 60 * 1000);
   });
 });
+
+function participante(usuarioId: string, nombre: string, idioma: string | null = null) {
+  return { usuarioId, usuario: { nombre, email: `${nombre.toLowerCase()}@x.com`, idioma } };
+}
+
+function sesion(id: string, numeroSesion: number, participantes: unknown[]) {
+  return {
+    id,
+    numeroSesion,
+    programaId: 'p1',
+    materialDesbloqueoEn: new Date(Date.now() - 3 * 60 * 60 * 1000),
+    programa: { nombre: 'Programa X', activo: true, participantes },
+  };
+}
 
 describe('InternalJobsController.ejecutarRecordatorios (HU-06)', () => {
   function build() {

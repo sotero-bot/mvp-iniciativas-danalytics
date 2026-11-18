@@ -30,6 +30,7 @@ import { MagicLinkService } from '../../auth/application/magic-link.service';
 import { JwtAuthGuard, RolesGuard, Roles } from '../../auth/guards';
 import { AppError } from '../../../shared/errors/AppError';
 import { validarUrlHttp } from '../../../shared/utils/url-externa';
+import { esIdioma } from '../../../shared/utils/idioma';
 import { TranslationService } from '../../translation/translation.service';
 import {
   PROGRAMA_TRANS_FIELDS,
@@ -1015,11 +1016,19 @@ export class AdminProgramasController {
         select: PARTICIPANTE_SELECT,
       });
 
+      // HU-24 B.3: el locale de la matrícula fija el idioma de los correos solo si aún es null.
+      if (esIdioma(body.locale)) {
+        await this.prisma.usuario.updateMany({
+          where: { id: usuarioId, idioma: null },
+          data: { idioma: body.locale },
+        });
+      }
+
       if (body.enviarInvitacion !== false) {
         try {
           await this.magicLink.createAndSend({
             usuarioId,
-            locale: body.locale ?? 'es',
+            locale: body.locale,
             propositoRedirect: `/programa/${programaId}`,
           });
         } catch (mailErr) {

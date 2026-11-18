@@ -19,6 +19,7 @@ import { ActividadPasosPage } from './features/methodology/ActividadPasosPage';
 import { PlantillasPage } from './features/methodology/PlantillasPage';
 import { PlantillaPasosPage } from './features/methodology/PlantillaPasosPage';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
+import { guardarIdiomaUsuario } from './shared/api/guardarIdioma';
 import { SidebarIcon } from './components/SidebarIcon';
 import { SidebarProgramasNav, clearProgramasCache } from './components/SidebarProgramasNav';
 import { construirEntradasPrograma } from './components/sidebar-programas';
@@ -451,6 +452,7 @@ function App() {
   const handleLogin = (newToken: string) => {
     localStorage.setItem('admin_token', newToken);
     setToken(newToken);
+    void guardarIdiomaUsuario(); // HU-24 B.3: idioma de los correos
   };
 
   const clearSession = React.useCallback(() => {

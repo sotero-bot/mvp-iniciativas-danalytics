@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { guardarIdiomaUsuario } from '../shared/api/guardarIdioma';
 import { SUPPORTED_LANGUAGES, LANGUAGE_LABELS, LOCALE_FLAGS, SupportedLanguage } from '../i18n';
 
 type Variant = 'sidebar' | 'floating' | 'header';
@@ -20,11 +21,14 @@ export const LanguageSwitcher: React.FC<Props> = ({ variant = 'sidebar', classNa
     : 'es';
 
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    void i18n.changeLanguage(event.target.value as SupportedLanguage);
+    const lng = event.target.value as SupportedLanguage;
+    void i18n.changeLanguage(lng);
+    void guardarIdiomaUsuario(lng);
   };
 
   const handleSelect = (lng: SupportedLanguage) => {
     void i18n.changeLanguage(lng);
+    void guardarIdiomaUsuario(lng); // HU-24 B.3: persistir si hay sesión
     setOpen(false);
   };
 

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Ip,
+  Patch,
   Post,
   Req,
   Request,
@@ -44,6 +45,13 @@ export class AuthController {
   @Get('profile')
   getProfile(@CurrentUser() user: AuthUser) {
     return this.authService.getProfile(user.sub);
+  }
+
+  /** HU-24 B.3: cualquier rol autenticado; solo escribe en SU usuario (JWT), nunca en el del body. */
+  @UseGuards(JwtAuthGuard)
+  @Patch('idioma')
+  setIdioma(@CurrentUser() user: AuthUser, @Body() body: { idioma?: unknown }) {
+    return this.authService.guardarIdioma(user.sub, body?.idioma);
   }
 
   @Post('magic-link/consume')

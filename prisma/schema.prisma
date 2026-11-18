@@ -620,6 +620,7 @@ model NotificacionEmail {
   programaId         String?
   usuarioId          String?
   observacionId      String?
+  sesionId           String? // HU-24: soft ref (sin FK, como el resto) — dedupe de material_disponible por sesión
   createdAt          DateTime         @default(now())
   enviadoEn          DateTime?
   updatedAt          DateTime         @updatedAt
@@ -627,6 +628,7 @@ model NotificacionEmail {
   @@index([estado])
   @@index([tipo, createdAt])
   @@index([programaId])
+  @@index([tipo, usuarioId, sesionId])
 }
 
 // RF-40: listas de destinatarios configurables por el admin (normal vs. urgente).

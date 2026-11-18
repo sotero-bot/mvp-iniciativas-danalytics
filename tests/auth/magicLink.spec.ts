@@ -88,3 +88,34 @@ describe('C-06 · requestByEmail() informa si el usuario no existe', () => {
     expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ usuarioId: 'u1' }));
   });
 });
+
+
+describe('HU-24 B.3 · createAndSend rellena Usuario.idioma solo si es null', () => {
+  function buildReal() {
+    const prisma: any = {
+      usuario: {
+        findUnique: vi.fn().mockResolvedValue(USUARIO),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      magicLink: { create: vi.fn().mockResolvedValue({ id: 'ml1' }) },
+    };
+    const email: any = { sendMagicLink: vi.fn().mockResolvedValue(undefined) };
+    const svc = new MagicLinkService(prisma, { sign: vi.fn() } as any, email);
+    return { svc, prisma };
+  }
+
+  it("con locale 'pt' → updateMany con idioma: null en el WHERE", async () => {
+    const { svc, prisma } = buildReal();
+    await svc.createAndSend({ usuarioId: 'u1', locale: 'pt' });
+    expect(prisma.usuario.updateMany).toHaveBeenCalledWith({
+      where: { id: 'u1', idioma: null },
+      data: { idioma: 'pt' },
+    });
+  });
+
+  it('sin locale no toca idioma', async () => {
+    const { svc, prisma } = buildReal();
+    await svc.createAndSend({ usuarioId: 'u1' });
+    expect(prisma.usuario.updateMany).not.toHaveBeenCalled();
+  });
+});

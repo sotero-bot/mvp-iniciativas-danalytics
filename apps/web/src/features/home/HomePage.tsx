@@ -77,7 +77,13 @@ function useClienteKpis(enabled: boolean, withUsuarios: boolean): ClienteKpis | 
       .then(r => r.json())
       .catch(() => null);
     const userReq = withUsuarios
-      ? fetchWithErrorMapping(`${API_URL}/portal/usuarios`).then(r => r.json()).catch(() => null)
+      ? fetchWithErrorMapping(`${API_URL}/portal/usuarios-cliente`)
+          .then(r => r.json())
+          .catch(err => {
+            // HU-24 C: no ocultar el fallo (antes un 404 silencioso dejaba el KPI en 0).
+            console.error('[HomePage] no se pudo cargar portal/usuarios-cliente:', err);
+            return null;
+          })
       : Promise.resolve(null);
 
     Promise.all([progReq, userReq]).then(([prog, users]) => {

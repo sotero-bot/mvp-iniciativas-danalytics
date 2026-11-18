@@ -325,6 +325,7 @@ interface SendParams {
   programaId?: string;
   usuarioId?: string;
   observacionId?: string;
+  sesionId?: string; // HU-24: dedupe de material_disponible por sesión
 }
 
 @Injectable()
@@ -388,7 +389,7 @@ export class EmailService {
     to: string,
     locale: Locale,
     vars: MaterialDisponibleVars,
-    refs: { programaId: string; usuarioId: string },
+    refs: { programaId: string; usuarioId: string; sesionId: string },
   ): Promise<void> {
     const subject = (MATERIAL_DISPONIBLE_SUBJECT[locale] ?? MATERIAL_DISPONIBLE_SUBJECT.es)(vars);
     const html = (MATERIAL_DISPONIBLE_HTML[locale] ?? MATERIAL_DISPONIBLE_HTML.es)(vars);
@@ -513,6 +514,7 @@ export class EmailService {
         programaId: params.programaId ?? null,
         usuarioId: params.usuarioId ?? null,
         observacionId: params.observacionId ?? null,
+        sesionId: params.sesionId ?? null,
       },
     });
     try {

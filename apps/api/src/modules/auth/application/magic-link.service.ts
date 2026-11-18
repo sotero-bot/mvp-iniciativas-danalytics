@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../../prisma.service';
 import { AppError } from '../../../shared/errors/AppError';
 import { EmailService } from '../../email/email.service';
+import { esIdioma } from '../../../shared/utils/idioma';
 
 const TOKEN_TTL_MINUTES = 60 * 24;
 const TOKEN_BYTES = 32;
@@ -68,6 +69,14 @@ export class MagicLinkService {
     if (!usuario.puedeIniciarSesion || !usuario.activo) {
       throw new AppError('VALIDATION_ERROR', {
         message: 'El usuario no tiene habilitado el inicio de sesión',
+      });
+    }
+
+    // HU-24 B.3: si aún no tiene idioma, el del magic link pasa a ser el de sus correos.
+    if (esIdioma(opts.locale)) {
+      await this.prisma.usuario.updateMany({
+        where: { id: usuario.id, idioma: null },
+        data: { idioma: opts.locale },
       });
     }
 

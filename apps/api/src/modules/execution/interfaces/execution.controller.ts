@@ -705,17 +705,8 @@ export class ExecutionController {
     return undefined;
   }
 
-  /** Presigned PUT URL para que el admin suba archivo de ejemplo de un paso directamente a S3 */
-  @Post(':token/presign-ejemplo')
-  @HttpCode(HttpStatus.OK)
-  async presignEjemplo(
-    @Body() body: { filename: string; contentType: string }
-  ): Promise<{ uploadUrl: string; key: string }> {
-    if (!this.s3.isConfigured) throw new AppError('S3_NOT_CONFIGURED');
-    const key = this.s3.generateKey('ejemplos', body.filename);
-    const uploadUrl = await this.s3.getPresignedPutUrl(key, body.contentType);
-    return { uploadUrl, key };
-  }
+  // HU-24 A: se eliminó `POST :token/presign-ejemplo` (público, sin validar el token). La subida
+  // de ejemplos es solo del admin: `admin/actividades/:id/pasos/:pasoId/presign-ejemplo`.
 
   /** Presigned GET URL para descargar el archivo de ejemplo de un paso */
   @Get(':token/pasos/:pasoId/ejemplo-url')

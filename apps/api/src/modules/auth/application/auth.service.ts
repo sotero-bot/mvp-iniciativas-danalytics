@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 
 import { AppError } from '../../../shared/errors/AppError';
+import { esIdioma, type Idioma } from '../../../shared/utils/idioma';
 
 @Injectable()
 export class AuthService {
@@ -12,6 +13,15 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService
   ) { }
+
+  /** HU-24 B.3: el usuario guarda SU idioma (idioma de los correos). Solo 'es' | 'pt'. */
+  async guardarIdioma(usuarioId: string, idioma: unknown): Promise<{ idioma: Idioma }> {
+    if (!esIdioma(idioma)) {
+      throw new AppError('VALIDATION_ERROR', { message: "idioma debe ser 'es' o 'pt'" });
+    }
+    await this.prisma.usuario.update({ where: { id: usuarioId }, data: { idioma } });
+    return { idioma };
+  }
 
   /** Datos del actor autenticado para mostrar en la UI (barra lateral). */
   async getProfile(usuarioId: string) {
