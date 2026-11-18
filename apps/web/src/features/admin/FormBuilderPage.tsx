@@ -5,6 +5,7 @@ import { Breadcrumb, PageHeader, Button, Field, Modal, Alert, Loading, EmptyStat
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { toast } from '../../components/toast-store';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
+import { VideoGuiaEditor } from './VideoGuiaEditor';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -31,6 +32,7 @@ interface Plantilla {
   tipoFormulario: string;
   nombre: string;
   descripcion: string | null;
+  videoUrl: string | null; // HU-09
   version: number;
   activa: boolean;
   _count: { campos: number; respuestas: number };
@@ -378,6 +380,30 @@ export function FormBuilderPage() {
       </div>
         </div>
       </div>
+      )}
+
+      {/* HU-09: video guía. Se edita siempre, también con respuestas (excepción a RF-23). */}
+      {selected && (
+        <div className="section-card home-panel" style={{ marginTop: 'var(--space-5)' }}>
+          <div className="section-card-header">
+            <span className="section-card-title">{t('formularios:video.titulo')} — {selected.nombre}</span>
+          </div>
+          <div className="section-card-body">
+            {inmutable && (
+              <div style={{ marginBottom: 'var(--space-3)' }}>
+                <Alert variant="info">{t('formularios:builder.video_editable_hint')}</Alert>
+              </div>
+            )}
+            <VideoGuiaEditor
+              plantillaId={selected.id}
+              videoUrl={selected.videoUrl ?? null}
+              onSaved={videoUrl => {
+                setSelected(prev => (prev ? { ...prev, videoUrl } : prev));
+                setPlantillas(prev => prev.map(p => (p.id === selected.id ? { ...p, videoUrl } : p)));
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {selected && (

@@ -25,6 +25,7 @@ export async function copiarPlantilla(
       tipoFormulario: global.tipoFormulario,
       nombre: global.nombre,
       descripcion: global.descripcion,
+      videoUrl: global.videoUrl, // HU-09: el video guía viaja con la copia por programa
       version: global.version,
       activa: true,
       snapshotDeId: global.id,

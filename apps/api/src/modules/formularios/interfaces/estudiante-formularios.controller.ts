@@ -147,6 +147,7 @@ export class EstudianteFormulariosController {
       tipoFormulario: plantilla.tipoFormulario,
       nombre: pt.nombre ?? plantilla.nombre,
       descripcion: pt.descripcion ?? plantilla.descripcion,
+      videoUrl: plantilla.videoUrl, // HU-09: video guía (no se traduce por idioma)
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
         return sustituirModelosEnCampo(
@@ -309,7 +310,7 @@ export class EstudianteFormulariosController {
   private async assertRespondible(plantillaId: string, actor: AuthUser) {
     const plantilla = await this.prisma.plantillaFormulario.findUnique({
       where: { id: plantillaId },
-      select: { id: true, programaId: true, tipoFormulario: true, nombre: true, descripcion: true, activa: true },
+      select: { id: true, programaId: true, tipoFormulario: true, nombre: true, descripcion: true, activa: true, videoUrl: true },
     });
     if (!plantilla || !plantilla.activa) {
       throw new AppError('PLANTILLA_NOT_FOUND');

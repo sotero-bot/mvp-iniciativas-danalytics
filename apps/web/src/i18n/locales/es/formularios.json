@@ -73,9 +73,17 @@
       "deactivated": "Plantilla desactivada",
       "campo_saved": "Campo guardado",
       "campo_deleted": "Campo eliminado",
-      "reordered": "Orden actualizado"
+      "reordered": "Orden actualizado",
+      "video_guardado": "Video guardado."
     },
-    "list_title": "Plantillas"
+    "list_title": "Plantillas",
+    "video_url": "Video guía (URL de YouTube)",
+    "video_url_hint": "Se mostrará arriba del formulario.",
+    "video_url_invalida": "No es un enlace de video válido.",
+    "video_vista_previa": "Vista previa",
+    "video_guardar": "Guardar video",
+    "video_quitar_hint": "Déjalo vacío para quitar el video.",
+    "video_editable_hint": "El video se puede cambiar aunque el formulario ya tenga respuestas."
   },
   "estudiante": {
     "title": "Mis formularios",
@@ -226,5 +234,10 @@
       "sincronizar": "Sincronizar plantillas faltantes",
       "sincronizado": "{{count}} plantilla(s) agregada(s) al snapshot."
     }
+  },
+  "video": {
+    "titulo": "Video guía",
+    "antes_de_responder": "Antes de responder, mira este video.",
+    "ver": "Ver video"
   }
 }

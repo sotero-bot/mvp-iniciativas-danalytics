@@ -90,7 +90,8 @@ export type AppErrorCode =
   | 'PROGRAMA_GRACIA_VENCIDA'
   | 'AREA_NOT_FOUND'
   | 'AREA_DUPLICATE'
-  | 'AREA_EMPRESA_INVALIDA';
+  | 'AREA_EMPRESA_INVALIDA'
+  | 'URL_INVALIDA';
 
 const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   UNKNOWN: 500,
@@ -185,6 +186,7 @@ const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   AREA_NOT_FOUND: 404,
   AREA_DUPLICATE: 409,
   AREA_EMPRESA_INVALIDA: 409,
+  URL_INVALIDA: 400,
 };
 
 export interface AppErrorOptions {

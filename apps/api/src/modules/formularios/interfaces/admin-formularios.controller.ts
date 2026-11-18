@@ -19,6 +19,7 @@ import { PrismaService } from '../../../prisma.service';
 import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../../auth/guards';
 import type { AuthUser } from '../../auth/guards';
 import { AppError } from '../../../shared/errors/AppError';
+import { validarUrlHttp } from '../../../shared/utils/url-externa';
 import { validarConfigCampo } from '../application/form-config';
 import { SnapshotFormulariosService } from '../application/snapshot-formularios.service';
 
@@ -26,12 +27,14 @@ interface CreatePlantillaDto {
   tipoFormulario: TipoFormulario;
   nombre: string;
   descripcion?: string | null;
+  videoUrl?: string | null; // HU-09
 }
 
 interface UpdatePlantillaDto {
   nombre?: string;
   descripcion?: string | null;
   activa?: boolean;
+  videoUrl?: string | null; // HU-09: '' o null lo quita
 }
 
 interface CampoDto {
@@ -57,6 +60,7 @@ const PLANTILLA_SELECT = {
   descripcion: true,
   version: true,
   activa: true,
+  videoUrl: true,
   snapshotDeId: true,
   creadoPorId: true,
   createdAt: true,
@@ -122,6 +126,7 @@ export class AdminFormulariosController {
         tipoFormulario: body.tipoFormulario,
         nombre: body.nombre.trim(),
         descripcion: body.descripcion ?? null,
+        videoUrl: validarUrlHttp(body.videoUrl, 'videoUrl'), // HU-09
         creadoPorId: actor.sub,
       },
       select: PLANTILLA_SELECT,
@@ -149,6 +154,7 @@ export class AdminFormulariosController {
           tipoFormulario: original.tipoFormulario,
           nombre: original.nombre,
           descripcion: original.descripcion,
+          videoUrl: original.videoUrl, // HU-09
           version: original.version + 1,
           activa: true,
           creadoPorId: actor.sub,
@@ -186,8 +192,14 @@ export class AdminFormulariosController {
     });
     if (!existing) throw new AppError('PLANTILLA_NOT_FOUND');
 
+    // HU-09: valida antes de cualquier otra cosa (URL_INVALIDA si no es http(s); vacío → null).
+    const videoUrl = body.videoUrl !== undefined ? validarUrlHttp(body.videoUrl, 'videoUrl') : undefined;
+
     // RF-23/RF-47: con respuestas la plantilla es inmutable; solo se permite
     // activar/desactivar (retirar una versión no toca lo ya respondido).
+    // EXCEPCIÓN HU-09: `videoUrl` NO cuenta como contenido. Es una ayuda para responder, no
+    // parte de lo que se contestó: cambiarlo no altera ni invalida las respuestas ya dadas, y
+    // el admin necesita poder corregir un enlace roto aunque ya haya respuestas.
     const tocaContenido = body.nombre !== undefined || body.descripcion !== undefined;
     if (tocaContenido && existing._count.respuestas > 0) {
       throw new AppError('PLANTILLA_INMUTABLE');
@@ -197,6 +209,7 @@ export class AdminFormulariosController {
     if (body.nombre !== undefined) data.nombre = body.nombre;
     if (body.descripcion !== undefined) data.descripcion = body.descripcion ?? null;
     if (body.activa !== undefined) data.activa = body.activa;
+    if (videoUrl !== undefined) data.videoUrl = videoUrl;
     return this.prisma.plantillaFormulario.update({ where: { id }, data, select: PLANTILLA_SELECT });
   }
 

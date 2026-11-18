@@ -8,6 +8,8 @@ import { ConfirmModal } from '../../components/ConfirmModal';
 import { toast } from '../../components/toast-store';
 import { formatFechaHora } from '../../shared/formatDate';
 import { safeInternalPath } from '../../shared/safeInternalPath';
+import { VideoEmbed } from '../../components/VideoEmbed';
+import { parseVideoUrl } from '../../shared/videoUrl';
 
 // Clave reservada dentro de cada iteración de un grupo repetible para guardar
 // automáticamente el instante en que se creó. No colisiona con los ids (UUID) de
@@ -43,6 +45,7 @@ interface Formulario {
   tipoFormulario: string;
   nombre: string;
   descripcion: string | null;
+  videoUrl?: string | null; // HU-09
   campos: Campo[];
   respuesta: { estado: 'draft' | 'submitted'; datos: Record<string, unknown>; enviadoEn: string | null } | null;
 }
@@ -205,6 +208,14 @@ export function FormularioResponderPage() {
           />
           {!enviado && (
             <div className="gform-required-note">{t('formularios:estudiante.required_note')}</div>
+          )}
+
+          {/* HU-09: video guía, encima de la primera sección. Una vez enviado ya no hace falta. */}
+          {!enviado && parseVideoUrl(formulario.videoUrl) && (
+            <section className="video-guia" aria-label={t('formularios:video.titulo')}>
+              <h2 className="video-guia-titulo">{t('formularios:video.antes_de_responder')}</h2>
+              <VideoEmbed url={formulario.videoUrl} />
+            </section>
           )}
 
           {enviado ? (

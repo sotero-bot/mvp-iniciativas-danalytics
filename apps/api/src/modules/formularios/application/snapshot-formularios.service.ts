@@ -56,6 +56,7 @@ export class SnapshotFormulariosService {
         tipoFormulario: true,
         nombre: true,
         version: true,
+        videoUrl: true, // HU-09: el admin edita el video de la copia desde el detalle del programa
         createdAt: true,
         snapshotDeId: true,
         snapshotDe: { select: { id: true, updatedAt: true, activa: true } },
@@ -69,6 +70,7 @@ export class SnapshotFormulariosService {
       tipoFormulario: s.tipoFormulario,
       nombre: s.nombre,
       version: s.version,
+      videoUrl: s.videoUrl,
       snapshotEn: s.createdAt,
       respuestas: s._count.respuestas,
       // RF-49: el global cambió después de tomar el snapshot → "versión anterior".

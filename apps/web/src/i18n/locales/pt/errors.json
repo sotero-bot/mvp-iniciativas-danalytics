@@ -90,5 +90,6 @@
   "PROGRAMA_GRACIA_VENCIDA": "O prazo de carência deste programa já venceu: você pode consultar sessões, presença e participantes, mas não pode mais registrar nem modificar nada.",
   "AREA_NOT_FOUND": "A área não existe.",
   "AREA_DUPLICATE": "Já existe uma área com esse nome na empresa.",
-  "AREA_EMPRESA_INVALIDA": "A área não pertence à empresa indicada."
+  "AREA_EMPRESA_INVALIDA": "A área não pertence à empresa indicada.",
+  "URL_INVALIDA": "O link não é válido. Deve começar com http:// ou https://."
 }

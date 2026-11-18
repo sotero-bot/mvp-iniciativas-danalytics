@@ -73,9 +73,17 @@
       "deactivated": "Modelo desativado",
       "campo_saved": "Campo salvo",
       "campo_deleted": "Campo excluído",
-      "reordered": "Ordem atualizada"
+      "reordered": "Ordem atualizada",
+      "video_guardado": "Vídeo salvo."
     },
-    "list_title": "Modelos"
+    "list_title": "Modelos",
+    "video_url": "Vídeo guia (URL do YouTube)",
+    "video_url_hint": "Será exibido acima do formulário.",
+    "video_url_invalida": "Não é um link de vídeo válido.",
+    "video_vista_previa": "Pré-visualização",
+    "video_guardar": "Salvar vídeo",
+    "video_quitar_hint": "Deixe em branco para remover o vídeo.",
+    "video_editable_hint": "O vídeo pode ser alterado mesmo que o formulário já tenha respostas."
   },
   "estudiante": {
     "title": "Meus formulários",
@@ -226,5 +234,10 @@
       "sincronizar": "Sincronizar modelos faltantes",
       "sincronizado": "{{count}} modelo(s) adicionado(s) ao snapshot."
     }
+  },
+  "video": {
+    "titulo": "Vídeo guia",
+    "antes_de_responder": "Antes de responder, assista a este vídeo.",
+    "ver": "Ver vídeo"
   }
 }

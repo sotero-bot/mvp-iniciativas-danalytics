@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
+import { VideoGuiaEditor } from './VideoGuiaEditor';
 import { BarrasDimensiones } from '../facilitador/ResultadosPage';
 import { PageHeader, Breadcrumb, Button, StatusBadge, DataTable, Loading, Alert, InfoTooltip } from '../../components/ui';
 import type { DataTableColumn } from '../../components/ui';
 import { toast } from '../../components/toast-store';
-import { formatDimension } from '../../shared/formatDimension';
 import { PorPreguntaPanel } from '../../components/resultados/PorPreguntaPanel';
 import { esCampoOpciones } from '../../components/resultados/resultados.types';
 import type { CampoAgregado } from '../../components/resultados/resultados.types';
+import { formatDimension } from '../../shared/formatDimension';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -66,6 +67,7 @@ interface SnapshotEstado {
   tipoFormulario: string;
   nombre: string;
   version: number;
+  videoUrl: string | null; // HU-09
   snapshotEn: string;
   respuestas: number;
   desactualizado: boolean;
@@ -259,6 +261,15 @@ export function AdminDiagnosticoPage() {
                   {t('formularios:resultados.snapshot.al_dia')}
                 </StatusBadge>
               )}
+              {/* HU-09: el video de la copia se edita aquí (las copias son independientes, RF-48;
+                  un video puesto en la plantilla global después de activar no llega solo). */}
+              <div style={{ flexBasis: '100%' }}>
+                <VideoGuiaEditor
+                  plantillaId={s.id}
+                  videoUrl={s.videoUrl}
+                  onSaved={videoUrl => setSnapshots(prev => prev.map(x => (x.id === s.id ? { ...x, videoUrl } : x)))}
+                />
+              </div>
             </div>
           ))}
         </div>
