@@ -367,6 +367,7 @@ export function ProgramaDetailDrawer({
                 <thead>
                   <tr>
                     <th>#</th>
+                    <th>{t('admin:programas.sesiones.columns.tipo')}</th>
                     <th>{t('admin:programas.sesiones.columns.titulo')}</th>
                     <th>{t('admin:programas.sesiones.columns.fecha')}</th>
                     <th style={{ textAlign: 'center' }}>{t('admin:programas.sesiones.columns.estado')}</th>
@@ -375,11 +376,12 @@ export function ProgramaDetailDrawer({
                 </thead>
                 <tbody>
                   {programa.sesiones.length === 0 && (
-                    <tr><td colSpan={5}><EmptyState title={t('admin:programas.sesiones.empty')} /></td></tr>
+                    <tr><td colSpan={6}><EmptyState title={t('admin:programas.sesiones.empty')} /></td></tr>
                   )}
                   {programa.sesiones.map(s => (
                     <tr key={s.id}>
                       <td>{s.numeroSesion}</td>
+                      <td>{t(`programa:sesion_tipo.${s.tipo}`)}</td>
                       <td style={{ fontWeight: 500 }}>{s.titulo}</td>
                       <td style={{ fontSize: '0.85rem' }}>
                         {new Date(s.fechaProgramada).toLocaleString(i18n.language)}

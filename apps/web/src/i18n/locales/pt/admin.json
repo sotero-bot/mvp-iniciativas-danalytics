@@ -259,6 +259,7 @@
       "url_recursos": "Link da pasta",
       "url_recursos_hint": "Google Drive, SharePoint ou OneDrive com prompts, Excel e material da sessão.",
       "columns": {
+        "tipo": "Tipo",
         "titulo": "Título",
         "fecha": "Data programada",
         "estado": "Estado",
@@ -276,6 +277,8 @@
       "fields": {
         "numero": "N.º da sessão",
         "numero_hint": "Indica a ordem desta sessão dentro do programa (1, 2, 3…). Cada sessão deve ter um número diferente.",
+        "tipo": "Tipo de sessão",
+        "tipo_hint": "Entendimento: reunião para identificar oportunidades de IA da área; o participante deve enviar antes o formulário prévio de descoberta. Treinamento: aula do programa. Mentoria: acompanhamento do desafio.",
         "titulo": "Título",
         "descripcion": "Descrição",
         "fecha": "Data e hora",

@@ -8,12 +8,14 @@ import { toast } from '../../components/toast-store';
 import { formatFechaHora } from '../../shared/formatDate';
 import { RecursosProgramaLista } from '../../components/RecursosProgramaLista';
 import type { RecursoPrograma } from '../admin/recursosPrograma';
+import type { TipoSesion } from '../admin/programas.types';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 interface Sesion {
   id: string;
   numeroSesion: number;
+  tipo: TipoSesion; // HU-25
   titulo: string;
   fechaProgramada: string;
   urlPresentacion: string | null;
@@ -46,7 +48,7 @@ interface Resumen {
 
 export function FacilitadorSesionesPage() {
   const { id: programaId = '' } = useParams();
-  const { t, i18n } = useTranslation(['facilitador', 'common', 'admin', 'errors']);
+  const { t, i18n } = useTranslation(['facilitador', 'common', 'admin', 'errors', 'programa']);
   const [sesiones, setSesiones] = useState<Sesion[]>([]);
   const [loading, setLoading] = useState(false);
   // C-04: borrador del enlace de grabación por sesión.
@@ -202,7 +204,7 @@ export function FacilitadorSesionesPage() {
                   {t('facilitador:sesiones.numero', { numero: s.numeroSesion })} — {s.titulo}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
-                  {formatFechaHora(s.fechaProgramada, s.timezone, i18n.language)}
+                  {t(`programa:sesion_tipo.${s.tipo}`)} · {formatFechaHora(s.fechaProgramada, s.timezone, i18n.language)}
                 </div>
               </div>
               {s.bloqueada ? (

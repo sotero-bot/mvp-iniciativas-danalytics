@@ -4,7 +4,7 @@ import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWit
 import { Modal, Field, InfoTooltip } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import { esUrlHttpValida, normalizarUrlHttp } from '../../shared/urlExterna';
-import type { Sesion } from './programas.types';
+import { TIPOS_SESION, type Sesion, type TipoSesion } from './programas.types';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -40,11 +40,12 @@ export function SesionFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useTranslation(['admin', 'common']);
+  const { t } = useTranslation(['admin', 'common', 'programa']);
   const [saving, setSaving] = useState(false);
   const [langTab, setLangTab] = useState<'es' | 'pt'>('es');
   const [form, setForm] = useState({
     numeroSesion: editing?.numeroSesion ?? defaultNumero,
+    tipo: (editing?.tipo ?? 'entrenamiento') as TipoSesion,
     titulo: editing?.titulo ?? '',
     descripcion: editing?.descripcion ?? '',
     fechaProgramada: editing?.fechaProgramada ? editing.fechaProgramada.slice(0, 16) : '',
@@ -174,6 +175,7 @@ export function SesionFormModal({
     try {
       const body = {
         numeroSesion: form.numeroSesion,
+        tipo: form.tipo,
         titulo: form.titulo,
         descripcion: form.descripcion || null,
         fechaProgramada: form.fechaProgramada ? new Date(form.fechaProgramada).toISOString() : null,
@@ -325,17 +327,34 @@ export function SesionFormModal({
               </div>
             </>
           )}
-          <Field label={t('admin:programas.sesiones.fields.fecha')} required>
-            <input
-              type="datetime-local"
-              className="input"
-              value={form.fechaProgramada}
-              onChange={e => setForm(f => ({ ...f, fechaProgramada: e.target.value }))}
-              min={fechaInicio ? `${fechaInicio.slice(0, 10)}T00:00` : undefined}
-              max={fechaFin ? `${fechaFin.slice(0, 10)}T23:59` : undefined}
+          <div className="form-grid">
+            <Field
+              label={<>{t('admin:programas.sesiones.fields.tipo')}<InfoTooltip label={t('admin:programas.sesiones.fields.tipo_hint')} /></>}
               required
-            />
-          </Field>
+            >
+              <select
+                className="input"
+                value={form.tipo}
+                onChange={e => setForm(f => ({ ...f, tipo: e.target.value as TipoSesion }))}
+                required
+              >
+                {TIPOS_SESION.map(tipo => (
+                  <option key={tipo} value={tipo}>{t(`programa:sesion_tipo.${tipo}`)}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('admin:programas.sesiones.fields.fecha')} required>
+              <input
+                type="datetime-local"
+                className="input"
+                value={form.fechaProgramada}
+                onChange={e => setForm(f => ({ ...f, fechaProgramada: e.target.value }))}
+                min={fechaInicio ? `${fechaInicio.slice(0, 10)}T00:00` : undefined}
+                max={fechaFin ? `${fechaFin.slice(0, 10)}T23:59` : undefined}
+                required
+              />
+            </Field>
+          </div>
           <fieldset
             style={{
               border: '1px solid var(--color-border)',

@@ -9,6 +9,11 @@
     "pendiente": "Pendiente",
     "completada": "Completada"
   },
+  "sesion_tipo": {
+    "entendimiento": "Entendimiento",
+    "entrenamiento": "Entrenamiento",
+    "mentoria": "Mentoría"
+  },
   "fase": {
     "label": "Fase del programa",
     "paso": "Fase {{n}} de 3",

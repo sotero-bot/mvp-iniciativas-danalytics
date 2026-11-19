@@ -75,10 +75,14 @@ export interface FormState {
   plantillaSeleccion: Record<string, string>;
 }
 
+export const TIPOS_SESION = ['entendimiento', 'entrenamiento', 'mentoria'] as const;
+export type TipoSesion = (typeof TIPOS_SESION)[number];
+
 export interface Sesion {
   id: string;
   programaId: string;
   numeroSesion: number;
+  tipo: TipoSesion; // HU-25
   titulo: string;
   descripcion: string | null;
   fechaProgramada: string;

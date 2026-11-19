@@ -15,7 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { EstadoPrograma, EstadoSesion, Prisma } from '@prisma/client';
+import { EstadoPrograma, EstadoSesion, Prisma, TipoSesion } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { diskStorage } from 'multer';
 import type { Response } from 'express';
@@ -92,6 +92,7 @@ interface UpdateProgramaDto {
 
 interface CreateSesionDto {
   numeroSesion: number;
+  tipo?: TipoSesion; // HU-25; por defecto entrenamiento
   titulo: string;
   descripcion?: string | null;
   fechaProgramada: string;
@@ -121,6 +122,13 @@ interface MatricularDto {
 // --------- Carga masiva de participantes (Excel) ---------
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validarTipoSesion(valor: unknown): TipoSesion {
+  if (typeof valor === 'string' && (Object.values(TipoSesion) as string[]).includes(valor)) {
+    return valor as TipoSesion;
+  }
+  throw new AppError('VALIDATION_ERROR', { details: { campo: 'tipo' } });
+}
 
 // Alias aceptados por columna en la plantilla (match case-insensitive + trim, es/pt).
 const COLUMNAS_IMPORT = {
@@ -187,6 +195,7 @@ const SESION_SELECT = {
   id: true,
   programaId: true,
   numeroSesion: true,
+  tipo: true,
   titulo: true,
   descripcion: true,
   fechaProgramada: true,
@@ -649,6 +658,7 @@ export class AdminProgramasController {
     const urlPresentacion = validarUrlHttp(body.urlPresentacion, 'urlPresentacion');
     const urlGrabacion = validarUrlHttp(body.urlGrabacion, 'urlGrabacion');
     const urlRecursos = validarUrlHttp(body.urlRecursos, 'urlRecursos');
+    const tipo = body.tipo === undefined ? TipoSesion.entrenamiento : validarTipoSesion(body.tipo);
     const fechaProgramada = new Date(body.fechaProgramada);
     await this.assertSesionSchedule(programa, fechaProgramada);
     try {
@@ -657,6 +667,7 @@ export class AdminProgramasController {
           id: randomUUID(),
           programaId,
           numeroSesion: body.numeroSesion,
+          tipo,
           titulo: body.titulo,
           descripcion: body.descripcion ?? null,
           fechaProgramada,
@@ -688,6 +699,7 @@ export class AdminProgramasController {
     const existing = await this.prisma.sesion.findUnique({ where: { id } });
     if (!existing) throw new AppError('SESION_NOT_FOUND');
     const data: Prisma.SesionUpdateInput = {};
+    if (body.tipo !== undefined) data.tipo = validarTipoSesion(body.tipo);
     if (body.numeroSesion !== undefined) {
       // RF-01: no exceder el nº de sesiones esperadas del programa.
       const prog = await this.prisma.programa.findUnique({

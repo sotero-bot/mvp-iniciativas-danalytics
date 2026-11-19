@@ -12,12 +12,14 @@ import { ProgramaFaseStepper } from '../../components/ProgramaFaseStepper';
 import { GrupoIntegrantes } from './GrupoIntegrantes';
 import { GrupoRecursosEstado } from './GrupoRecursosEstado';
 import type { MiGrupo } from './GrupoRecursosEstado';
+import type { TipoSesion } from '../admin/programas.types';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 interface Sesion {
   id: string;
   numeroSesion: number;
+  tipo: TipoSesion; // HU-25
   titulo: string;
   fechaProgramada: string;
   urlPresentacion: string | null;
@@ -90,7 +92,7 @@ const ESTADO_VARIANT: Record<string, StatusVariant> = {
 // enviada, aparece de primera y el resto queda bloqueado hasta completarla.
 export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const { id: programaId = '' } = useParams();
-  const { t, i18n } = useTranslation(['estudiante', 'formularios', 'common', 'admin']);
+  const { t, i18n } = useTranslation(['estudiante', 'formularios', 'common', 'admin', 'programa']);
   const [sesiones, setSesiones] = useState<Sesion[]>([]);
   const [formularios, setFormularios] = useState<FormularioDisponible[]>([]);
   const [grupos, setGrupos] = useState<MiGrupo[]>([]);
@@ -492,7 +494,7 @@ function SesionCard({
             {t('estudiante:sesiones.numero', { numero: s.numeroSesion })} — {s.titulo}
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
-            {formatFechaHora(s.fechaProgramada, s.timezone, lang)}
+            {t(`programa:sesion_tipo.${s.tipo}`)} · {formatFechaHora(s.fechaProgramada, s.timezone, lang)}
           </div>
           {s.facilitadores.length > 0 && (
             <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginTop: 'var(--space-1)' }}>

@@ -22,6 +22,7 @@ const SESION_SELECT = {
   id: true,
   programaId: true,
   numeroSesion: true,
+  tipo: true,
   titulo: true,
   descripcion: true,
   fechaProgramada: true,

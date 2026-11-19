@@ -430,10 +430,19 @@ model UsuarioClientePrograma {
   @@index([programaId])
 }
 
+// HU-25: entendimiento (requiere el formulario previo de descubrimiento), entrenamiento (clases)
+// y mentoría (acompañamiento del reto).
+enum TipoSesion {
+  entendimiento
+  entrenamiento
+  mentoria
+}
+
 model Sesion {
   id                   String                   @id @default(uuid())
   programaId           String
   numeroSesion         Int
+  tipo                 TipoSesion               @default(entrenamiento)
   titulo               String
   descripcion          String?                  @db.Text
   fechaProgramada      DateTime
