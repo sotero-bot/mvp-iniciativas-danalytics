@@ -61,7 +61,7 @@ function buildController(overrides: Record<string, any> = {}) {
     ...overrides.prisma,
   };
   const scope = {
-    assertProgramaAccessible: vi.fn().mockResolvedValue(undefined),
+    assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null),
     programaScope: vi.fn().mockReturnValue({}),
     ...overrides.scope,
   };

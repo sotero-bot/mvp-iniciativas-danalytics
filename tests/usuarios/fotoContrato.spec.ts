@@ -80,7 +80,7 @@ describe('estudiante / facilitador: resumen y sesiones', () => {
       sesion: { findMany: vi.fn().mockResolvedValue([{ id: 's1', fechaProgramada: new Date(Date.now() + 86_400_000 * 20), materialDesbloqueoEn: null }]) },
       grupo: { findMany: vi.fn().mockResolvedValue([]) },
     };
-    const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
+    const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null) };
     const s = s3();
     return { controller: new ActorSesionesController(prisma, scope as any, s as any, {} as any), prisma, s };
   }

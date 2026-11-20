@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Field, InfoTooltip } from '../../components/ui';
 import type { EstadoPrograma, EmpresaLite, FacilitadorLite, Programa, PlantillaGlobalLite, FormState } from './programas.types';
-import { TIPOS_SNAPSHOT } from './programas.types';
+import { TIPOS_SNAPSHOT, TIPOS_SNAPSHOT_MULTIPLES, TIPOS_SNAPSHOT_OBLIGATORIOS } from './tiposFormulario';
 import { MODELOS_IA } from '../../shared/modelosIa';
 import { RecursosProgramaEditor } from './RecursosProgramaEditor';
 import type { ErroresRecursos } from './recursosPrograma';
@@ -242,23 +242,37 @@ export function ProgramaFormModal({
               snapshot es inmutable). Una por tipo, opcional, default última versión. */}
           {!editing && (
             <Field label={t('admin:programas.plantillas.title')}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: 8 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-2)' }}>
                 {t('admin:programas.plantillas.hint')}
               </div>
-              <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
                 {TIPOS_SNAPSHOT.map(tipo => {
                   const opciones = plantillasGlobales.filter(g => g.tipoFormulario === tipo);
                   if (opciones.length === 0) return null;
+                  // HU-25 §A: quiz admite varios por programa; se copian TODOS los activos.
+                  if (TIPOS_SNAPSHOT_MULTIPLES.includes(tipo)) {
+                    const activas = opciones.filter(o => o.activa);
+                    if (activas.length === 0) return null;
+                    return (
+                      <div key={tipo} style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
+                        <span style={{ minWidth: '9.5rem', fontSize: '0.85rem' }}>{t(`formularios:tipos.${tipo}`)}</span>
+                        <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                          {t('admin:programas.plantillas.todas_activas', { lista: activas.map(o => `${o.nombre} · v${o.version}`).join(', ') })}
+                        </span>
+                      </div>
+                    );
+                  }
                   return (
-                    <div key={tipo} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ minWidth: 150, fontSize: '0.85rem' }}>{t(`formularios:tipos.${tipo}`)}</span>
+                    <div key={tipo} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                      <span style={{ minWidth: '9.5rem', fontSize: '0.85rem' }}>{t(`formularios:tipos.${tipo}`)}</span>
                       <select
                         className="input"
                         value={form.plantillaSeleccion[tipo] ?? ''}
                         onChange={e => setForm(f => ({ ...f, plantillaSeleccion: { ...f.plantillaSeleccion, [tipo]: e.target.value } }))}
                       >
-                        {/* La encuesta de inicio es obligatoria en todo programa: sin "Ninguna". */}
-                        {tipo !== 'diagnostico_inicial' && (
+                        {/* HU-25 §A: los obligatorios (encuesta de inicio, descubrimiento, encuestas de
+                            salida) los asegura el servidor en todo programa: sin "Ninguna". */}
+                        {!TIPOS_SNAPSHOT_OBLIGATORIOS.includes(tipo) && (
                           <option value="">{t('admin:programas.plantillas.ninguna')}</option>
                         )}
                         {opciones.map(o => (

@@ -8,8 +8,15 @@ import { SidebarIcon } from '../../components/SidebarIcon';
 import { formatFechaHora, formatDiasRelativos } from '../../shared/formatDate';
 import { toast } from '../../components/toast-store';
 import { ProgramaFaseStepper } from '../../components/ProgramaFaseStepper';
-import { pendienteTo, etiquetaSesiones, ordenarPendientes, esBloqueante, destinoVerTodos } from '../estudiante/pendientes';
-import type { Pendiente } from '../estudiante/pendientes';
+import {
+  pendienteTo,
+  etiquetaSesiones,
+  ordenarPendientes,
+  esBloqueante,
+  destinoVerTodos,
+  tieneBloqueos,
+} from '../estudiante/pendientes';
+import type { Bloqueo, FormularioFaltante, Pendiente } from '../estudiante/pendientes';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -26,6 +33,9 @@ interface ProximaSesion {
   fechaProgramada: string;
   timezone: string;
   bloqueada: boolean;
+  // HU-25 §D: 'formulario' manda sobre 'tiempo' (es lo que el estudiante puede resolver ya).
+  motivoBloqueo?: 'tiempo' | 'formulario' | null;
+  faltan?: FormularioFaltante[];
   desbloqueaEn: string;
   tieneRecursos: boolean;
 }
@@ -40,6 +50,8 @@ interface ProgramaResumen {
   reto: RetoEstado;
   // HU-02 / HU-23: fase pedagógica del programa (considera la entrega/finalización del grupo del estudiante).
   fase: { fase: 1 | 2 | 3; clave: 'entendimiento' | 'sesiones' | 'presentacion_final'; completada?: true };
+  // HU-25 §D: recursos del programa bloqueados por formularios (los decide el servidor).
+  bloqueos?: Bloqueo[];
 }
 
 interface Resumen {
@@ -158,7 +170,7 @@ export function EstudianteHome() {
                 const bloqueante = esBloqueante(p);
                 return (
                   <Link
-                    key={`${p.tipo}-${p.plantillaId ?? p.programaId ?? i}`}
+                    key={`${p.tipo}-${p.plantillaId ?? p.programaId ?? i}-${p.sesionId ?? ''}`}
                     to={pendienteTo(p)}
                     className={`home-list-row${bloqueante ? ' card-accent' : ''}`}
                     style={bloqueante ? { borderLeftColor: 'var(--color-warning)' } : undefined}
@@ -237,9 +249,11 @@ function ProximaSesionCard({
       </div>
       <div className="home-next-meta">{formatFechaHora(s.fechaProgramada, s.timezone, lang)}</div>
       <div className="home-next-meta">
-        {!s.bloqueada && s.tieneRecursos
-          ? t('proxima_recursos')
-          : t('proxima_bloqueada', { fecha: formatFechaHora(s.desbloqueaEn, s.timezone, lang) })}
+        {s.motivoBloqueo === 'formulario'
+          ? `🔒 ${t('proxima_bloqueada_formulario')}`
+          : !s.bloqueada && s.tieneRecursos
+            ? t('proxima_recursos')
+            : t('proxima_bloqueada', { fecha: formatFechaHora(s.desbloqueaEn, s.timezone, lang) })}
       </div>
     </Link>
   );
@@ -276,6 +290,7 @@ function ProgramaCard({
 
       <div className="home-prog-foot">
         <StatusBadge variant={RETO_VARIANT[prog.reto]}>{t(`reto.${prog.reto}`)}</StatusBadge>
+        {tieneBloqueos(prog.bloqueos) && <StatusBadge variant="warning">{t('programa_con_bloqueos')}</StatusBadge>}
         {prog.grupo && (
           <span className="home-prog-grupo">
             <SidebarIcon name="usuarios" size={14} />

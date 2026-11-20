@@ -33,7 +33,7 @@ function buildController(sesionOverrides: Record<string, unknown> = {}) {
       }),
     },
   };
-  const scopeStub = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
+  const scopeStub = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null) };
   const s3Stub = { getPresignedGetUrl: vi.fn().mockResolvedValue('https://signed-url') };
   const controller = new ActorSesionesController(prismaMock as any, scopeStub as any, s3Stub as any);
   return { controller, prismaMock, scopeStub, s3Stub };
@@ -312,7 +312,7 @@ describe('HU-10 — urlRecursos sigue el mismo bloqueo que la presentación', ()
         plantillaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
         participantePrograma: { findMany: vi.fn().mockResolvedValue([]) },
       };
-      const scopeStub = { programaScope: vi.fn().mockReturnValue({}), graciaVencida: vi.fn().mockReturnValue(false) };
+      const scopeStub = { programaScope: vi.fn().mockReturnValue({}), graciaVencida: vi.fn().mockReturnValue(false), cargarFlujo: vi.fn().mockResolvedValue(null) };
       const pendientes = new PendientesEstudianteService(prismaMock as any, scopeStub as any);
       const c = new ActorSesionesController(prismaMock as any, scopeStub as any, {} as any, pendientes);
       return { r: await c.resumenEstudiante(ESTUDIANTE), prismaMock };

@@ -12,6 +12,7 @@ import { ENTREGA_SELECT, entregaCompleta } from '../../grupos/application/entreg
 import { derivarFasePrograma } from '../../programas/application/fase-programa';
 import { retosGrupoSelect, retosParaEstudiante, retosParaFacilitador } from '../../grupos/application/retos-entregados';
 import { PendientesEstudianteService } from '../application/pendientes-estudiante.service';
+import { bloqueoSesion, bloqueosPrograma, type FlujoEstudiante } from '../../../shared/catalogos/flujo-formularios';
 
 // C-03: el facilitador ve la presentación desde 7 días calendario antes de la sesión.
 const FACILITADOR_ANTELACION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -272,9 +273,17 @@ export class ActorSesionesController {
       : [];
     const timezone = programa?.timezone ?? 'UTC';
     const now = Date.now();
+    // HU-25 §D: bloqueo por formulario (solo estudiante; se suma al de tiempo, no lo reemplaza).
+    // - accesoBloqueado: falta el ingreso, el descubrimiento (entendimiento) o la jornada del
+    //   entrenamiento anterior → la sesión se ve con candado y sin material, URLs ni formularios ligados.
+    // - faltan: lo que bloquea el material (acceso + la jornada de la propia sesión). La jornada propia
+    //   no oculta los formularios ligados: es uno de ellos y hay que poder responderla.
+    const flujo = actor.role === 'estudiante' ? await this.scope.cargarFlujo(this.prisma, actor, programaId) : null;
     return Promise.all(
       sesiones.map(async (s) => {
-        const bloqueada = this.estaBloqueada(s, actor.role, now);
+        const porFormulario = flujo ? bloqueoSesion(flujo, s.id, now) : { acceso: [], material: [] };
+        const porTiempo = this.estaBloqueada(s, actor.role, now);
+        const bloqueada = porTiempo || porFormulario.material.length > 0;
         // No filtrar los recursos (presentación/grabación) mientras la sesión siga
         // bloqueada para el rol: el gating es servidor, no solo cosmético en la UI.
         // La presentación puede ser un enlace (urlPresentacion) o un archivo subido a
@@ -293,6 +302,10 @@ export class ActorSesionesController {
           // HU-10: la carpeta de recursos sigue el mismo bloqueo que la presentación.
           urlRecursos: bloqueada ? null : s.urlRecursos,
           bloqueada,
+          // 'formulario' manda sobre 'tiempo': es lo que el estudiante puede resolver ya.
+          motivoBloqueo: porFormulario.material.length > 0 ? ('formulario' as const) : porTiempo ? ('tiempo' as const) : null,
+          accesoBloqueado: porFormulario.acceso.length > 0,
+          faltan: porFormulario.material,
           desbloqueaEn: this.desbloqueoEn(s, actor.role).toISOString(),
         };
       }),
@@ -321,6 +334,7 @@ export class ActorSesionesController {
           empresa: { select: { id: true, nombre: true } },
           sesiones: {
             select: {
+              id: true, // HU-25 §D: para cruzar la próxima sesión con su bloqueo por formulario
               numeroSesion: true,
               titulo: true,
               fechaProgramada: true,
@@ -351,8 +365,17 @@ export class ActorSesionesController {
       this.pendientesService.listar(actor),
     ]);
 
+    // HU-25 §D: estado del flujo de formularios de cada programa (el servidor es la autoridad de
+    // los bloqueos; mismo cálculo que GET estudiante/programas/:id/pendientes).
+    const flujos = new Map<string, FlujoEstudiante | null>(
+      await Promise.all(
+        programas.map(async (p) => [p.id, await this.scope.cargarFlujo(this.prisma, actor, p.id)] as const),
+      ),
+    );
+
     // Resumen por programa.
     const resumenProgramas = programas.map((p) => {
+      const flujo = flujos.get(p.id) ?? null;
       const sesionesRealizadas = p.sesiones.filter((s) => s.fechaProgramada.getTime() < now).length;
       const sesionesTotal = p.totalSesionesEsperadas ?? p.sesiones.length;
       const grupo = p.grupos[0] ?? null;
@@ -387,11 +410,13 @@ export class ActorSesionesController {
           },
           new Date(now),
         ),
+        bloqueos: flujo ? bloqueosPrograma(flujo, now) : [],
       };
     });
 
     // Próxima sesión: la más cercana en el futuro entre TODOS los programas.
     let proxima: {
+      sesionId: string;
       programaId: string;
       programaNombre: string;
       timezone: string;
@@ -405,6 +430,7 @@ export class ActorSesionesController {
         if (s.fechaProgramada.getTime() < now) continue;
         if (!proxima || s.fechaProgramada.getTime() < proxima.fechaProgramada.getTime()) {
           proxima = {
+            sesionId: s.id,
             programaId: p.id,
             programaNombre: p.nombre,
             timezone: p.timezone,
@@ -417,22 +443,31 @@ export class ActorSesionesController {
       }
     }
 
+    // HU-25 §D: mismo criterio que listSesiones: el bloqueo por formulario se suma al de tiempo
+    // y, si existe, es el motivo que se muestra (es lo que el estudiante puede resolver ya).
     const proximaSesion = proxima
-      ? {
-          programaId: proxima.programaId,
-          programaNombre: proxima.programaNombre,
-          numeroSesion: proxima.numeroSesion,
-          titulo: proxima.titulo,
-          fechaProgramada: proxima.fechaProgramada.toISOString(),
-          timezone: proxima.timezone,
-          bloqueada: this.estaBloqueada(
+      ? (() => {
+          const flujo = flujos.get(proxima.programaId) ?? null;
+          const faltan = flujo ? bloqueoSesion(flujo, proxima.sesionId, now).material : [];
+          const porTiempo = this.estaBloqueada(
             { fechaProgramada: proxima.fechaProgramada, materialDesbloqueoEn: null },
             actor.role,
             now,
-          ),
-          desbloqueaEn: this.desbloqueoEn({ fechaProgramada: proxima.fechaProgramada }, actor.role).toISOString(),
-          tieneRecursos: proxima.tieneRecursos,
-        }
+          );
+          return {
+            programaId: proxima.programaId,
+            programaNombre: proxima.programaNombre,
+            numeroSesion: proxima.numeroSesion,
+            titulo: proxima.titulo,
+            fechaProgramada: proxima.fechaProgramada.toISOString(),
+            timezone: proxima.timezone,
+            bloqueada: porTiempo || faltan.length > 0,
+            motivoBloqueo: faltan.length > 0 ? ('formulario' as const) : porTiempo ? ('tiempo' as const) : null,
+            faltan,
+            desbloqueaEn: this.desbloqueoEn({ fechaProgramada: proxima.fechaProgramada }, actor.role).toISOString(),
+            tieneRecursos: proxima.tieneRecursos,
+          };
+        })()
       : null;
 
     return {
@@ -455,6 +490,13 @@ export class ActorSesionesController {
     const sesion = await this.prisma.sesion.findUnique({ where: { id: sesionId }, select: SESION_SELECT });
     if (!sesion) throw new AppError('SESION_NOT_FOUND');
     await this.scope.assertProgramaAccessible(this.prisma, actor, sesion.programaId);
+    // HU-25 §D: el material exige el acceso a la sesión y su propia jornada (solo estudiante),
+    // ADEMÁS de las 24 h. El formulario va primero: es lo que el estudiante puede resolver.
+    if (actor.role === 'estudiante') {
+      await this.scope.assertRequisitosCumplidos(this.prisma, actor, sesion.programaId, 'material_sesion', {
+        sesionId: sesion.id,
+      });
+    }
 
     if (this.estaBloqueada(sesion, actor.role, Date.now())) {
       throw new AppError('SESION_BLOQUEADA');

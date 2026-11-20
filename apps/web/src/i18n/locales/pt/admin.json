@@ -163,7 +163,8 @@
       "title": "Formulários do programa (snapshot)",
       "hint": "Escolha a versão de cada formulário que fica congelada para este programa. Por padrão, a última versão. Deixe «Nenhuma» para não incluir esse formulário. Não poderá ser alterado após criar o programa.",
       "ninguna": "— Nenhuma —",
-      "inactiva": "inativa"
+      "inactiva": "inativa",
+      "todas_activas": "Todos os ativos são incluídos: {{lista}}"
     },
     "page_title": "Programas",
     "page_subtitle": "Gerencie os programas de IA em Ação, suas sessões e participantes.",
@@ -311,7 +312,8 @@
       "formularios": {
         "legend": "Formulários desta sessão",
         "hint": "Formulários que o estudante deve responder após esta sessão. Escolha a versão do catálogo; um formulário pode estar em várias sessões. Aparecem nas pendências dele, sob cada sessão.",
-        "empty": "Não há formulários de feedback ou diagnóstico final ativos no catálogo."
+        "empty": "Não há formulários de feedback ou diagnóstico final ativos no catálogo.",
+        "jornada_solo_entrenamiento": "A avaliação da jornada só é vinculada a sessões de treinamento: para este tipo de sessão ela não é oferecida."
       }
     },
     "participantes": {

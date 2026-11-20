@@ -25,11 +25,16 @@ function fakeDb(seed: { programas: Row[]; plantillas: Row[]; campos: Row[]; resp
   const api: any = {
     $transaction: (fn: (tx: any) => any) => fn(api),
     programa: {
-      findMany: async ({ where }: any) =>
-        db.programas
-          .filter(p => where.estado.in.includes(p.estado))
-          .filter(p => !db.plantillas.some(pl => pl.programaId === p.id && pl.tipoFormulario === 'diagnostico_inicial'))
-          .map(p => ({ id: p.id, nombre: p.nombre })),
+      // `none` → programas SIN encuesta de inicio; `some` → programas que YA la tienen (HU-25 §A).
+      findMany: async ({ where }: any) => {
+        const tieneEncuesta = (p: Row) =>
+          db.plantillas.some(pl => pl.programaId === p.id && pl.tipoFormulario === 'diagnostico_inicial');
+        const estados: string[] = typeof where.estado === 'string' ? [where.estado] : where.estado.in;
+        return db.programas
+          .filter(p => estados.includes(p.estado))
+          .filter(p => (where.plantillasFormulario?.some ? tieneEncuesta(p) : !tieneEncuesta(p)))
+          .map(p => ({ id: p.id, nombre: p.nombre }));
+      },
     },
     plantillaFormulario: {
       findFirst: async ({ where }: any) => {
@@ -41,6 +46,13 @@ function fakeDb(seed: { programas: Row[]; plantillas: Row[]; campos: Row[]; resp
         if (!pl) return null;
         return { ...pl, campos: db.campos.filter(c => c.plantillaId === pl.id).sort((a, b) => a.orden - b.orden) };
       },
+      // HU-25 §A: asegurarPlantillasObligatorias lista las copias del programa y los quizzes globales.
+      findMany: async ({ where }: any) =>
+        db.plantillas
+          .filter(pl => pl.programaId === where.programaId)
+          .filter(pl => where.tipoFormulario === undefined || pl.tipoFormulario === where.tipoFormulario)
+          .filter(pl => where.activa === undefined || pl.activa === where.activa)
+          .map(pl => ({ ...pl, campos: db.campos.filter(c => c.plantillaId === pl.id).sort((a, b) => a.orden - b.orden) })),
       create: async ({ data }: any) => {
         db.plantillas.push({ ...data });
         return data;
@@ -200,6 +212,34 @@ describe('migrarEncuestaInicioPorPrograma', () => {
     await migrarEncuestaInicioPorPrograma(api);
     const deAnaEnA = db.respuestas.filter(x => x.usuarioRespondienteId === 'ana' && x.programaId === 'pA');
     expect(deAnaEnA.map(x => x.id)).toEqual(['propia']);
+  });
+
+  it('HU-25 §A / decisión 4b: los programas ACTIVOS que ya tenían encuesta reciben el resto de obligatorias', async () => {
+    const { api, db } = escenario();
+    db.plantillas.push(
+      { id: 'gDesc', programaId: null, tipoFormulario: 'descubrimiento', version: 1, activa: true },
+      { id: 'gSat', programaId: null, tipoFormulario: 'satisfaccion', version: 1, activa: true },
+      { id: 'gQuiz', programaId: null, tipoFormulario: 'quiz', version: 1, activa: true },
+      // Programa finalizado con encuesta: no se le añaden formularios nuevos.
+      { id: 'sE', programaId: 'pE', tipoFormulario: 'diagnostico_inicial', version: 2, activa: true },
+    );
+    db.programas.push({ id: 'pE', nombre: 'Programa E (finalizado)', estado: 'finalizado' });
+
+    const r = await migrarEncuestaInicioPorPrograma(api);
+    const tiposDe = (pid: string) => db.plantillas.filter(p => p.programaId === pid).map(p => p.tipoFormulario).sort();
+    // pA ya tenía su encuesta: recibe descubrimiento, satisfacción y el quiz (sin duplicar la encuesta).
+    expect(tiposDe('pA')).toEqual(['descubrimiento', 'diagnostico_inicial', 'quiz', 'satisfaccion']);
+    expect(tiposDe('pE')).toEqual(['diagnostico_inicial']);
+    expect(tiposDe('pD')).toEqual([]); // borrador: los recibe al activarse
+    // 3 por cada programa activo: pA (ya tenía encuesta) y pB/pC (la reciben ahora, junto con el resto).
+    expect(tiposDe('pB')).toEqual(['descubrimiento', 'diagnostico_inicial', 'quiz', 'satisfaccion']);
+    expect(r.obligatoriasCreadas).toBe(9);
+
+    // Idempotente.
+    const antes = db.plantillas.length;
+    const r2 = await migrarEncuestaInicioPorPrograma(api);
+    expect(r2.obligatoriasCreadas).toBe(0);
+    expect(db.plantillas.length).toBe(antes);
   });
 
   it('dry-run informa pero no escribe nada', async () => {

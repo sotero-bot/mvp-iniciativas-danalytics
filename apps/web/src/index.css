@@ -1428,6 +1428,19 @@ textarea.gform-input {
   color: var(--color-success-strong);
 }
 
+/* HU-25 §C: contenedor de los campos; `disabled` deshabilita todos los controles (jornada de una
+   sesión que aún no empieza) sin cambiar el aspecto del formulario. */
+.gform-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.gform-fieldset:disabled {
+  opacity: 0.6;
+}
+
 .gform-sent {
   background: var(--color-bg-card);
   border: 1px solid var(--color-border);

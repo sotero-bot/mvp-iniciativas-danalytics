@@ -12,7 +12,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { Prisma, TipoCampo, TipoFormulario } from '@prisma/client';
+import { Prisma, TipoCampo, TipoFormulario, TipoSesion } from '@prisma/client';
 import { randomUUID } from 'crypto';
 
 import { PrismaService } from '../../../prisma.service';
@@ -157,6 +157,9 @@ export class AdminFormulariosController {
           videoUrl: original.videoUrl, // HU-09
           version: original.version + 1,
           activa: true,
+          // HU-25: en una GLOBAL, `snapshotDeId` apunta a la versión anterior (linaje), para que
+          // la copia por programa reconozca v2 de un quiz como el mismo quiz que v1.
+          snapshotDeId: original.programaId === null ? original.id : null,
           creadoPorId: actor.sub,
         },
         select: PLANTILLA_SELECT,
@@ -228,11 +231,12 @@ export class AdminFormulariosController {
 
   @Post('plantillas-formulario/:id/campos')
   async createCampo(@Param('id') plantillaId: string, @Body() body: CampoDto) {
-    await this.assertPlantillaMutable(plantillaId);
+    const plantilla = await this.assertPlantillaMutable(plantillaId);
     if (!body?.tipoCampo || !body?.etiqueta?.trim()) {
       throw new AppError('VALIDATION_ERROR', { message: 'tipoCampo y etiqueta son obligatorios' });
     }
-    const config = validarConfigCampo(body.tipoCampo, body.configJson ?? {});
+    // HU-25 §B: en un quiz, solo preguntas opcion_multiple con respuesta correcta.
+    const config = validarConfigCampo(body.tipoCampo, body.configJson ?? {}, plantilla.tipoFormulario);
 
     if (body.campoPadreId) {
       const padre = await this.prisma.campoFormulario.findUnique({ where: { id: body.campoPadreId } });
@@ -275,7 +279,7 @@ export class AdminFormulariosController {
   async updateCampo(@Param('id') id: string, @Body() body: Partial<CampoDto>) {
     const existing = await this.prisma.campoFormulario.findUnique({ where: { id } });
     if (!existing) throw new AppError('CAMPO_NOT_FOUND');
-    await this.assertPlantillaMutable(existing.plantillaId);
+    const plantilla = await this.assertPlantillaMutable(existing.plantillaId);
 
     const tipoCampo = body.tipoCampo ?? existing.tipoCampo;
     const data: Prisma.CampoFormularioUpdateInput = {};
@@ -302,7 +306,7 @@ export class AdminFormulariosController {
       }
     }
     if (body.configJson !== undefined || body.tipoCampo !== undefined) {
-      const config = validarConfigCampo(tipoCampo, body.configJson ?? existing.configJson);
+      const config = validarConfigCampo(tipoCampo, body.configJson ?? existing.configJson, plantilla.tipoFormulario);
       data.configJson = config as Prisma.InputJsonValue;
     }
     return this.prisma.campoFormulario.update({ where: { id }, data, select: CAMPO_SELECT });
@@ -385,7 +389,8 @@ export class AdminFormulariosController {
   // Reemplaza el conjunto de formularios de la sesión. Cada id puede ser un formulario ya fijado
   // en el programa o una versión ACTIVA del catálogo; en este caso se fija en el programa (el
   // estudiante responde la versión del programa) y se liga ese. Solo los tipos que el estudiante
-  // responde por sesión: feedback y diagnóstico final.
+  // responde por sesión: feedback y diagnóstico final. HU-25 decisión 4b: la jornada (feedback)
+  // solo se liga a sesiones de entrenamiento → JORNADA_SOLO_ENTRENAMIENTO.
   @Put('sesiones/:id/formularios')
   async setSesionFormularios(
     @Param('id') sesionId: string,
@@ -402,7 +407,7 @@ export class AdminFormulariosController {
     const delPrograma = ids.length
       ? await this.prisma.plantillaFormulario.findMany({
           where: { id: { in: ids }, programaId: sesion.programaId, tipoFormulario },
-          select: { id: true },
+          select: { id: true, tipoFormulario: true },
         })
       : [];
     const propios = new Set(delPrograma.map((p) => p.id));
@@ -410,10 +415,14 @@ export class AdminFormulariosController {
     const catalogo = delCatalogo.length
       ? await this.prisma.plantillaFormulario.findMany({
           where: { id: { in: delCatalogo }, programaId: null, activa: true, tipoFormulario },
-          select: { id: true },
+          select: { id: true, tipoFormulario: true },
         })
       : [];
     if (catalogo.length !== delCatalogo.length) throw new AppError('PLANTILLA_NOT_FOUND');
+    const conJornada = [...delPrograma, ...catalogo].some((p) => p.tipoFormulario === 'feedback');
+    if (conJornada && sesion.tipo !== 'entrenamiento') {
+      throw new AppError('JORNADA_SOLO_ENTRENAMIENTO', { details: { campo: 'plantillaIds' } });
+    }
 
     const fijados = new Map<string, string>();
     for (const g of catalogo) {
@@ -432,22 +441,24 @@ export class AdminFormulariosController {
 
   // --------- Helpers ---------
 
-  private async assertSesionExiste(sesionId: string): Promise<{ id: string; programaId: string }> {
+  private async assertSesionExiste(sesionId: string): Promise<{ id: string; programaId: string; tipo: TipoSesion }> {
     const sesion = await this.prisma.sesion.findUnique({
       where: { id: sesionId },
-      select: { id: true, programaId: true },
+      select: { id: true, programaId: true, tipo: true },
     });
     if (!sesion) throw new AppError('SESION_NOT_FOUND');
     return sesion;
   }
 
   // RF-23/RF-47: una plantilla (global o snapshot) con ≥1 respuesta es inmutable.
-  private async assertPlantillaMutable(plantillaId: string): Promise<void> {
+  // Devuelve el tipo de la plantilla: la validación de campos depende de él (HU-25 §B, quiz).
+  private async assertPlantillaMutable(plantillaId: string): Promise<{ tipoFormulario: TipoFormulario }> {
     const plantilla = await this.prisma.plantillaFormulario.findUnique({
       where: { id: plantillaId },
       include: { _count: { select: { respuestas: true } } },
     });
     if (!plantilla) throw new AppError('PLANTILLA_NOT_FOUND');
     if (plantilla._count.respuestas > 0) throw new AppError('PLANTILLA_INMUTABLE');
+    return { tipoFormulario: plantilla.tipoFormulario };
   }
 }

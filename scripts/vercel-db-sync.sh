@@ -87,7 +87,15 @@ else
   echo "[db-sync] → omito db push y seeds"
 fi
 
+# Índices/CHECKs que el schema no expresa (p. ej. respuesta única por sesión, HU-25). Corren en
+# CADA deploy, después de db push: idempotentes y sin tocar datos.
+echo "[db-sync] → índices y restricciones de la BD"
+npm run migrate:indices-bd || exit 1
+
 # Migraciones de datos idempotentes: corren en CADA deploy (no dependen de should_sync,
 # porque pueden no traer cambio de schema). Solo insertan; seguras en la BD compartida.
-echo "[db-sync] → migración de datos: encuesta de inicio por programa"
+# HU-25: además copia a cada programa ACTIVO los formularios obligatorios que le falten
+# (descubrimiento, quizzes, encuestas de salida), tomándolos de las plantillas globales que
+# crea seed:formularios-flujo (dentro de db:sync).
+echo "[db-sync] → migración de datos: encuesta de inicio y formularios obligatorios por programa"
 npm run migrate:encuesta-inicio || exit 1

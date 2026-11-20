@@ -14,16 +14,14 @@ import {
 } from '../../../shared/i18n/translatable-locales';
 import { derivarConfigPublica } from '../application/form-config';
 import { calcularScoresPorDimension, CampoParaScoring } from '../application/scoring';
+import { calificarQuiz } from '../application/calificar-quiz';
 import { formatearModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../application/encuesta-inicio';
+import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../application/tipos-formulario';
 
 // Fase 2: formularios individuales (usuarioRespondienteId). Los grupales
 // (bitacora / plantilla_proyecto) llegan con la Fase 3 vía recursos de grupo.
-const TIPOS_INDIVIDUALES: TipoFormulario[] = [
-  'diagnostico_inicial',
-  'diagnostico_final',
-  'feedback',
-];
+// HU-25 §A: el catálogo (con descubrimiento, quiz, reto_ia y satisfaccion) vive en tipos-formulario.ts.
 
 // La encuesta de inicio (diagnostico_inicial) es POR PROGRAMA: el estudiante responde
 // el snapshot de cada programa en el que participa (su respuesta queda con ese
@@ -33,6 +31,16 @@ const TIPOS_INDIVIDUALES: TipoFormulario[] = [
 interface DraftDto {
   datos: Record<string, unknown>;
 }
+
+// HU-25 §C (decisión 2): la evaluación de la jornada (tipo recurrente, ver
+// TIPOS_POR_SESION_RESPUESTA) tiene UNA respuesta por sesión. GET, PUT draft y POST submit
+// reciben la sesión como query `?sesionId=` (igual en los tres, también en los que llevan body).
+// Para un tipo recurrente es obligatoria; para el resto se ignora y la respuesta queda con
+// sesionId = null.
+type EstadoFormulario = 'pendiente' | 'en_progreso' | 'enviado';
+
+const estadoDe = (r: { estado: string } | null | undefined): EstadoFormulario =>
+  !r ? 'pendiente' : r.estado === 'submitted' ? 'enviado' : 'en_progreso';
 
 // RNF-04/RN-02: select SIN configJson — lo público viaja en configPublica derivada.
 const CAMPO_PUBLICO_SELECT = {
@@ -63,7 +71,7 @@ export class EstudianteFormulariosController {
     const plantillas = await this.prisma.plantillaFormulario.findMany({
       where: {
         activa: true,
-        tipoFormulario: { in: TIPOS_INDIVIDUALES },
+        tipoFormulario: { in: [...TIPOS_INDIVIDUALES] },
         // Snapshots de los programas del estudiante: los formularios, solo de programas
         // activos; la encuesta de inicio, de todo programa que el estudiante ve.
         OR: [
@@ -82,17 +90,32 @@ export class EstudianteFormulariosController {
         descripcion: true,
         programa: { select: { id: true, nombre: true } },
         // HU-13: sesiones del programa a las que está ligado (N:M).
-        sesiones: { select: { sesion: { select: { numeroSesion: true, titulo: true } } } },
+        sesiones: { select: { sesion: { select: { id: true, numeroSesion: true, titulo: true, fechaProgramada: true } } } },
         respuestas: {
           where: { usuarioRespondienteId: actor.sub },
-          select: { estado: true, enviadoEn: true, updatedAt: true },
+          select: { estado: true, enviadoEn: true, updatedAt: true, sesionId: true },
         },
       },
       orderBy: { createdAt: 'asc' },
     });
 
+    const ahora = Date.now();
     return plantillas.map(p => {
-      const respuesta = p.respuestas[0] ?? null;
+      const recurrente = esRecurrentePorSesion(p.tipoFormulario);
+      // Recurrente: cada sesión tiene su respuesta. Resto: una respuesta (sesionId null) para todo.
+      const respuesta = recurrente ? null : p.respuestas.find(r => r.sesionId === null) ?? p.respuestas[0] ?? null;
+      const estadoUnico = estadoDe(respuesta);
+      const sesiones = p.sesiones
+        .map(({ sesion }) => ({
+          id: sesion.id,
+          numeroSesion: sesion.numeroSesion,
+          titulo: sesion.titulo,
+          fechaProgramada: sesion.fechaProgramada,
+          // Solo se responde desde que empieza la sesión (antes se ve deshabilitado).
+          iniciada: sesion.fechaProgramada.getTime() <= ahora,
+          estado: recurrente ? estadoDe(p.respuestas.find(r => r.sesionId === sesion.id)) : estadoUnico,
+        }))
+        .sort((a, b) => a.numeroSesion - b.numeroSesion);
       return {
         id: p.id,
         programaId: p.programaId,
@@ -100,9 +123,10 @@ export class EstudianteFormulariosController {
         tipoFormulario: p.tipoFormulario,
         nombre: p.nombre,
         descripcion: p.descripcion,
-        estado: !respuesta ? 'pendiente' : respuesta.estado === 'submitted' ? 'enviado' : 'en_progreso',
+        recurrente,
+        estado: recurrente ? estadoRecurrente(sesiones) : estadoUnico,
         enviadoEn: respuesta?.enviadoEn ?? null,
-        sesiones: p.sesiones.map(v => v.sesion).sort((a, b) => a.numeroSesion - b.numeroSesion),
+        sesiones,
       };
     });
   }
@@ -114,8 +138,12 @@ export class EstudianteFormulariosController {
     @Param('plantillaId') plantillaId: string,
     @CurrentUser() actor: AuthUser,
     @Query('locale') locale?: string,
+    @Query('sesionId') sesionIdParam?: string,
   ) {
     const plantilla = await this.assertRespondible(plantillaId, actor);
+    // §C: la jornada de una sesión que aún no empieza se puede VER (deshabilitada), no responder.
+    const sesion = await this.resolverSesion(plantilla, sesionIdParam, { permitirNoIniciada: true });
+    await this.assertFlujo(plantilla, actor, sesion?.id ?? null);
 
     const campos = await this.prisma.campoFormulario.findMany({
       where: { plantillaId },
@@ -124,7 +152,7 @@ export class EstudianteFormulariosController {
     });
 
     const respuesta = await this.prisma.respuestaFormulario.findFirst({
-      where: { plantillaId, usuarioRespondienteId: actor.sub },
+      where: { plantillaId, usuarioRespondienteId: actor.sub, sesionId: sesion?.id ?? null },
       select: { estado: true, datosRespuestaJson: true, enviadoEn: true },
     });
 
@@ -148,6 +176,17 @@ export class EstudianteFormulariosController {
       nombre: pt.nombre ?? plantilla.nombre,
       descripcion: pt.descripcion ?? plantilla.descripcion,
       videoUrl: plantilla.videoUrl, // HU-09: video guía (no se traduce por idioma)
+      // HU-25 §C: sesión a la que corresponde la respuesta (solo formularios recurrentes).
+      // `iniciada: false` → la web lo muestra deshabilitado hasta `fechaProgramada`.
+      sesion: sesion
+        ? {
+            id: sesion.id,
+            numeroSesion: sesion.numeroSesion,
+            titulo: sesion.titulo,
+            fechaProgramada: sesion.fechaProgramada,
+            iniciada: sesion.iniciada,
+          }
+        : null,
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
         return sustituirModelosEnCampo(
@@ -173,12 +212,15 @@ export class EstudianteFormulariosController {
     @Param('plantillaId') plantillaId: string,
     @Body() body: DraftDto,
     @CurrentUser() actor: AuthUser,
+    @Query('sesionId') sesionIdParam?: string,
   ) {
     const plantilla = await this.assertRespondible(plantillaId, actor);
+    const sesionId = (await this.resolverSesion(plantilla, sesionIdParam))?.id ?? null;
+    await this.assertFlujo(plantilla, actor, sesionId);
     const datos = (body?.datos ?? {}) as Prisma.InputJsonValue;
 
     const existente = await this.prisma.respuestaFormulario.findFirst({
-      where: { plantillaId, usuarioRespondienteId: actor.sub },
+      where: { plantillaId, usuarioRespondienteId: actor.sub, sesionId },
     });
     if (existente?.estado === 'submitted') throw new AppError('RESPUESTA_YA_ENVIADA');
 
@@ -202,6 +244,7 @@ export class EstudianteFormulariosController {
           plantillaId,
           programaId: plantilla.programaId,
           usuarioRespondienteId: actor.sub,
+          sesionId,
           datosRespuestaJson: datos,
           estado: 'draft',
           ultimoEditorId: actor.sub,
@@ -210,7 +253,7 @@ export class EstudianteFormulariosController {
         select: { id: true, estado: true, updatedAt: true },
       });
     } catch (e) {
-      // Índice único parcial resp_form_usuario: carrera concurrente (StrictMode/reintentos).
+      // Índice único parcial resp_form_usuario_sesion: carrera concurrente (StrictMode/reintentos).
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw new AppError('RESPUESTA_DUPLICADA');
       }
@@ -225,11 +268,14 @@ export class EstudianteFormulariosController {
     @Param('plantillaId') plantillaId: string,
     @Body() body: Partial<DraftDto>,
     @CurrentUser() actor: AuthUser,
+    @Query('sesionId') sesionIdParam?: string,
   ) {
     const plantilla = await this.assertRespondible(plantillaId, actor);
+    const sesionId = (await this.resolverSesion(plantilla, sesionIdParam))?.id ?? null;
+    await this.assertFlujo(plantilla, actor, sesionId);
 
     const existente = await this.prisma.respuestaFormulario.findFirst({
-      where: { plantillaId, usuarioRespondienteId: actor.sub },
+      where: { plantillaId, usuarioRespondienteId: actor.sub, sesionId },
     });
     if (existente?.estado === 'submitted') throw new AppError('RESPUESTA_YA_ENVIADA');
 
@@ -255,8 +301,39 @@ export class EstudianteFormulariosController {
       });
     }
 
-    const scores = calcularScoresPorDimension(campos as CampoParaScoring[], datos);
     const ahora = new Date();
+    const nueva = {
+      id: randomUUID(),
+      plantillaId,
+      programaId: plantilla.programaId,
+      usuarioRespondienteId: actor.sub,
+      sesionId,
+    };
+
+    // HU-25 §B (decisión 1): el quiz se califica EN EL SERVIDOR y se aprueba acertando todas.
+    // Si falla, la respuesta sigue en draft con lo enviado (reintentos ilimitados); al aprobar
+    // pasa a submitted y queda cerrada. Sin scores por dimensión. La respuesta marca las
+    // preguntas falladas pero nunca revela la opción correcta.
+    if (plantilla.tipoFormulario === 'quiz') {
+      const { total, correctas, aprobado, camposIncorrectos } = calificarQuiz(campos, datos);
+      const comun = {
+        datosRespuestaJson: datos as Prisma.InputJsonValue,
+        scoresPorDimensionJson: Prisma.DbNull,
+        estado: aprobado ? ('submitted' as const) : ('draft' as const),
+        enviadoEn: aprobado ? ahora : null,
+        ultimoEditorId: actor.sub,
+        ultimaEdicionEn: ahora,
+      };
+      await this.persistirRespuesta(
+        existente?.id ?? null,
+        { ...comun, intentos: { increment: 1 } },
+        { ...nueva, ...comun, intentos: 1 },
+      );
+      if (aprobado) return { ok: true, estado: 'submitted', enviadoEn: ahora, aprobado: true, correctas, total };
+      return { ok: true, estado: 'draft', aprobado: false, correctas, total, camposIncorrectos };
+    }
+
+    const scores = calcularScoresPorDimension(campos as CampoParaScoring[], datos);
     const data = {
       datosRespuestaJson: datos as Prisma.InputJsonValue,
       scoresPorDimensionJson: scores as unknown as Prisma.InputJsonValue,
@@ -265,20 +342,24 @@ export class EstudianteFormulariosController {
       ultimoEditorId: actor.sub,
       ultimaEdicionEn: ahora,
     };
+    await this.persistirRespuesta(existente?.id ?? null, data, { ...nueva, ...data });
 
+    // Solo confirmación: sin scores, sin desglose (RF-29).
+    return { ok: true, estado: 'submitted', enviadoEn: ahora };
+  }
+
+  // Actualiza la respuesta existente o crea una nueva. P2002 (índice único parcial de
+  // respondiente): carrera concurrente → RESPUESTA_DUPLICADA.
+  private async persistirRespuesta(
+    existenteId: string | null,
+    update: Prisma.RespuestaFormularioUncheckedUpdateInput,
+    create: Prisma.RespuestaFormularioUncheckedCreateInput,
+  ): Promise<void> {
     try {
-      if (existente) {
-        await this.prisma.respuestaFormulario.update({ where: { id: existente.id }, data });
+      if (existenteId) {
+        await this.prisma.respuestaFormulario.update({ where: { id: existenteId }, data: update });
       } else {
-        await this.prisma.respuestaFormulario.create({
-          data: {
-            id: randomUUID(),
-            plantillaId,
-            programaId: plantilla.programaId,
-            usuarioRespondienteId: actor.sub,
-            ...data,
-          },
-        });
+        await this.prisma.respuestaFormulario.create({ data: create });
       }
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -286,9 +367,6 @@ export class EstudianteFormulariosController {
       }
       throw e;
     }
-
-    // Solo confirmación: sin scores, sin desglose (RF-29).
-    return { ok: true, estado: 'submitted', enviadoEn: ahora };
   }
 
   // Modelos de IA con los que se personaliza la encuesta de inicio: los del programa
@@ -303,6 +381,44 @@ export class EstudianteFormulariosController {
       select: { modelosIa: true },
     });
     return programa ? formatearModelos(programa.modelosIa, locale) : null;
+  }
+
+  // HU-25 §C: sesión de la respuesta. Para un tipo recurrente (jornada) es obligatoria: debe ser
+  // del programa de la plantilla, estar ligada a ella (SesionFormulario) y haber empezado
+  // (fechaProgramada <= now); si no, SESION_REQUERIDA. Para el resto se ignora (null).
+  // `permitirNoIniciada` (solo GET): una sesión ligada que aún no empieza se devuelve con
+  // `iniciada: false` para que el formulario se vea deshabilitado; draft/submit la rechazan.
+  private async resolverSesion(
+    plantilla: { id: string; programaId: string | null; tipoFormulario: TipoFormulario },
+    sesionId: string | undefined,
+    { permitirNoIniciada = false }: { permitirNoIniciada?: boolean } = {},
+  ): Promise<{ id: string; numeroSesion: number; titulo: string; fechaProgramada: Date; iniciada: boolean } | null> {
+    if (!esRecurrentePorSesion(plantilla.tipoFormulario)) return null;
+    if (!sesionId || !plantilla.programaId) throw new AppError('SESION_REQUERIDA');
+    const sesion = await this.prisma.sesion.findFirst({
+      where: { id: sesionId, programaId: plantilla.programaId, formularios: { some: { plantillaId: plantilla.id } } },
+      select: { id: true, numeroSesion: true, titulo: true, fechaProgramada: true },
+    });
+    if (!sesion) throw new AppError('SESION_REQUERIDA');
+    const iniciada = sesion.fechaProgramada.getTime() <= Date.now();
+    if (!iniciada && !permitirNoIniciada) throw new AppError('SESION_REQUERIDA');
+    return { ...sesion, iniciada };
+  }
+
+  // HU-25 §D: motor de bloqueos (solo estudiante). La encuesta de ingreso (diagnostico_inicial)
+  // nunca se bloquea; el resto exige tenerla enviada ('formularios') y la jornada, además, el
+  // descubrimiento y el acceso a su sesión ('jornada'). Si falta → FORMULARIO_REQUERIDO_PENDIENTE.
+  private async assertFlujo(
+    plantilla: { id: string; programaId: string | null; tipoFormulario: TipoFormulario },
+    actor: AuthUser,
+    sesionId: string | null,
+  ): Promise<void> {
+    if (plantilla.tipoFormulario === 'diagnostico_inicial' || !plantilla.programaId) return;
+    const recurso = esRecurrentePorSesion(plantilla.tipoFormulario) ? 'jornada' : 'formularios';
+    await this.scope.assertRequisitosCumplidos(this.prisma, actor, plantilla.programaId, recurso, {
+      sesionId,
+      plantillaId: plantilla.id,
+    });
   }
 
   // El formulario debe ser un snapshot activo de tipo individual, de un programa
@@ -327,4 +443,12 @@ export class EstudianteFormulariosController {
     await this.scope.assertProgramaAccessible(this.prisma, actor, plantilla.programaId);
     return plantilla;
   }
+}
+
+// Estado global de un formulario recurrente: el peor entre las sesiones ya iniciadas
+// (pendiente > en_progreso > enviado). Sin sesiones iniciadas, pendiente.
+function estadoRecurrente(sesiones: { iniciada: boolean; estado: EstadoFormulario }[]): EstadoFormulario {
+  const iniciadas = sesiones.filter(s => s.iniciada).map(s => s.estado);
+  if (iniciadas.length === 0 || iniciadas.includes('pendiente')) return 'pendiente';
+  return iniciadas.includes('en_progreso') ? 'en_progreso' : 'enviado';
 }

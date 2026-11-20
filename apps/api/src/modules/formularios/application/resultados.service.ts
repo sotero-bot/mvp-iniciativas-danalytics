@@ -75,7 +75,12 @@ export class ResultadosService {
 
   // RF-36/RN-06: feedback agregado y anónimo — se descartan los ids de
   // respondiente antes de agregar; ningún campo del resultado los contiene.
-  async feedbackAgregado(programaId: string, usuarioWhere?: Prisma.UsuarioWhereInput): Promise<{
+  // HU-25 §C: la jornada se responde por sesión; `sesionId` acota el agregado a UNA sesión.
+  async feedbackAgregado(
+    programaId: string,
+    usuarioWhere?: Prisma.UsuarioWhereInput,
+    opts: { sesionId?: string } = {},
+  ): Promise<{
     totalRespuestas: number;
     campos: CampoAgregado[];
   }> {
@@ -85,6 +90,7 @@ export class ResultadosService {
         estado: 'submitted',
         plantilla: { tipoFormulario: 'feedback' },
         ...(usuarioWhere ? { usuarioRespondiente: usuarioWhere } : {}),
+        ...(opts.sesionId ? { sesionId: opts.sesionId } : {}),
       },
       select: { datosRespuestaJson: true, plantillaId: true },
     });

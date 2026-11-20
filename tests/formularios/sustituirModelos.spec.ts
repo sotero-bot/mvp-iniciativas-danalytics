@@ -107,8 +107,12 @@ function build(plantilla: Record<string, unknown>, programaFindUnique: ReturnTyp
     campoFormulario: { findMany: vi.fn().mockResolvedValue(CAMPOS) },
     respuestaFormulario: { findFirst: vi.fn().mockResolvedValue(null) },
     programa: { findUnique: programaFindUnique },
+    // HU-25 §C: la jornada (feedback) se abre con la sesión (ya iniciada) a la que corresponde.
+    sesion: {
+      findFirst: vi.fn().mockResolvedValue({ id: 's1', numeroSesion: 1, titulo: 'S1', fechaProgramada: new Date(0) }),
+    },
   };
-  const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
+  const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null) };
   const translations = { applyOverlay: vi.fn().mockResolvedValue({}) };
   return {
     controller: new EstudianteFormulariosController(prisma as any, scope as any, translations as any),
@@ -164,7 +168,7 @@ describe('getFormulario — encuesta de inicio con los modelos de SU programa', 
     const findUnique = vi.fn();
     const { controller } = build({ id: 'fb', programaId: 'prog1', tipoFormulario: 'feedback' }, findUnique);
 
-    const r = await controller.getFormulario('fb', ACTOR, 'es');
+    const r = await controller.getFormulario('fb', ACTOR, 'es', 's1');
 
     expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Gemini empresarial?');
     expect(findUnique).not.toHaveBeenCalled();

@@ -61,9 +61,11 @@ function build(opts: {
   return { service, prisma, email };
 }
 
-const plantilla = (id: string, programaId = 'p1', tipoFormulario = 'feedback') => ({
-  id, programaId, nombre: `Form ${id}`, tipoFormulario,
+// Por defecto un tipo de UNA respuesta (la jornada, `feedback`, es por sesión: ver su describe).
+const plantilla = (id: string, programaId = 'p1', tipoFormulario = 'satisfaccion', sesiones: unknown[] = []) => ({
+  id, programaId, nombre: `Form ${id}`, tipoFormulario, sesiones,
 });
+const ligada = (id: string, numeroSesion: number, fechaProgramada: Date) => ({ sesion: { id, numeroSesion, fechaProgramada } });
 
 describe('RecordatoriosService.ejecutar — resumen', () => {
   it('devuelve una entrada por cada uno de los 5 tipos aunque no haya datos', async () => {
@@ -145,6 +147,66 @@ describe('RecordatoriosService.ejecutar — formularios', () => {
     });
     await service.ejecutar(NOW);
     expect(email.sendRecordatorioFormularios).not.toHaveBeenCalled();
+  });
+});
+
+describe('RecordatoriosService.ejecutar — jornada por sesión (HU-25 §C)', () => {
+  const jornada = () =>
+    plantilla('fb', 'p1', 'feedback', [ligada('s1', 1, hace(7)), ligada('s2', 2, hace(1)), ligada('s3', 3, en(6))]);
+
+  it('un pendiente por cada sesión ligada YA iniciada sin respuesta enviada CON ese sesionId', async () => {
+    const { service, email, prisma } = build({
+      programas: [programaDb()],
+      plantillas: [jornada()],
+      respuestas: [{ plantillaId: 'fb', usuarioRespondienteId: 'e1', sesionId: 's1' }],
+    });
+    await service.ejecutar(NOW);
+    expect(email.sendRecordatorioFormularios).toHaveBeenCalledTimes(1);
+    const forms = email.sendRecordatorioFormularios.mock.calls[0][2].programas[0].formularios;
+    // s1 respondida, s3 todavía no empieza: solo queda s2.
+    expect(forms).toEqual([{ plantillaId: 'fb', nombre: 'Form fb', tipoFormulario: 'feedback', sesionId: 's2', sesionNumero: 2 }]);
+    // La consulta trae el sesionId de las respuestas y las sesiones ligadas de cada plantilla.
+    expect(prisma.respuestaFormulario.findMany.mock.calls[0][0].select).toMatchObject({ sesionId: true });
+    expect(prisma.plantillaFormulario.findMany.mock.calls[0][0].select.sesiones).toBeTruthy();
+  });
+
+  it('una jornada enviada para una sesión NO cuenta para las demás', async () => {
+    const { service, email } = build({
+      programas: [programaDb()],
+      plantillas: [plantilla('fb', 'p1', 'feedback', [ligada('s1', 1, hace(7)), ligada('s2', 2, hace(1))])],
+      respuestas: [{ plantillaId: 'fb', usuarioRespondienteId: 'e1', sesionId: 's1' }],
+    });
+    await service.ejecutar(NOW);
+    const forms = email.sendRecordatorioFormularios.mock.calls[0][2].programas[0].formularios;
+    expect(forms.map((f: any) => f.sesionId)).toEqual(['s2']);
+  });
+
+  it('antes de que empiece la primera sesión ligada la jornada no está pendiente', async () => {
+    const { service, email } = build({
+      programas: [programaDb()],
+      plantillas: [plantilla('fb', 'p1', 'feedback', [ligada('s1', 1, en(2))])],
+    });
+    const r = await service.ejecutar(NOW);
+    expect(email.sendRecordatorioFormularios).not.toHaveBeenCalled();
+    expect(r.recordatorio_formularios.candidatos).toBe(0);
+  });
+
+  it('una respuesta sin sesionId (legado) no marca respondida ninguna sesión de la jornada', async () => {
+    const { service, email } = build({
+      programas: [programaDb()],
+      plantillas: [plantilla('fb', 'p1', 'feedback', [ligada('s1', 1, hace(7))])],
+      respuestas: [{ plantillaId: 'fb', usuarioRespondienteId: 'e1', sesionId: null }],
+    });
+    await service.ejecutar(NOW);
+    const forms = email.sendRecordatorioFormularios.mock.calls[0][2].programas[0].formularios;
+    expect(forms.map((f: any) => f.sesionId)).toEqual(['s1']);
+  });
+
+  it('los formularios de una sola respuesta no llevan sesionId', async () => {
+    const { service, email } = build({ programas: [programaDb()], plantillas: [plantilla('f1')] });
+    await service.ejecutar(NOW);
+    const [f] = email.sendRecordatorioFormularios.mock.calls[0][2].programas[0].formularios;
+    expect(f.sesionId ?? null).toBeNull();
   });
 });
 

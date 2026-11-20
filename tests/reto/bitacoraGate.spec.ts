@@ -27,7 +27,7 @@ function build(bitacoraHabilitadaEn: Date | null) {
     respuestaFormulario: { findFirst: vi.fn().mockResolvedValue(null) },
     presentacionFinal: { findUnique: vi.fn().mockResolvedValue(null) },
   };
-  const scope: any = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
+  const scope: any = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null) };
   const translations: any = { applyOverlay: vi.fn().mockResolvedValue({}) };
   const s3: any = {};
   return { controller: new GrupoRecursosController(prisma as any, scope as any, translations as any, s3 as any), prisma };

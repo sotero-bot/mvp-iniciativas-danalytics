@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
 
-import { asegurarDiagnosticoInicial } from './copiar-plantilla';
+import { asegurarPlantillasObligatorias } from './copiar-plantilla';
 import { calcularScoresPorDimension, CampoParaScoring } from './scoring';
 import { mapaEntrePlantillas, remapearDatos } from './unificar-campos';
 
@@ -17,9 +17,14 @@ import { mapaEntrePlantillas, remapearDatos } from './unificar-campos';
  *    Los campos se emparejan por contenido (tipo + etiqueta): las versiones del global
  *    tienen campos distintos. Los scores se recalculan sobre los campos del snapshot.
  *
+ * 3. HU-25 §A (decisión 4b): todo programa ACTIVO que ya tenía su encuesta recibe el resto de
+ *    plantillas obligatorias que le falten (descubrimiento, satisfacción, encuesta de salida y
+ *    quizzes), con `asegurarPlantillasObligatorias`. Los finalizados no reciben formularios
+ *    nuevos; los borradores los reciben al activarse.
+ *
  * SOLO INSERTA: no modifica ni borra respuestas globales (quedan como respaldo).
  * Idempotente: si el estudiante ya tiene respuesta en el snapshot, se salta (además lo
- * garantiza el índice único `resp_form_usuario`). Corre en cada deploy de Vercel.
+ * garantiza el índice único `resp_form_usuario_sesion`). Corre en cada deploy de Vercel.
  */
 
 export interface ResumenMigracion {
@@ -30,6 +35,8 @@ export interface ResumenMigracion {
   sinProgramaDestino: number;
   programasSinEncuesta: number;
   camposSinPareja: number;
+  /** HU-25 §A: copias de obligatorias distintas de la encuesta de inicio creadas (pasos 1 y 3). */
+  obligatoriasCreadas: number;
 }
 
 export interface OpcionesMigracion {
@@ -64,6 +71,7 @@ export async function migrarEncuestaInicioPorPrograma(
     sinProgramaDestino: 0,
     programasSinEncuesta: 0,
     camposSinPareja: 0,
+    obligatoriasCreadas: 0,
   };
 
   // 1) Programas activos o finalizados sin encuesta de inicio propia.
@@ -80,8 +88,29 @@ export async function migrarEncuestaInicioPorPrograma(
       resumen.snapshotsCreados++;
       continue;
     }
-    const creado = await db.$transaction(tx => asegurarDiagnosticoInicial(tx, p.id, null));
-    if (creado) resumen.snapshotsCreados++;
+    // HU-25 §A: junto con la encuesta de inicio se aseguran el resto de obligatorias.
+    const creados = await db.$transaction(tx => asegurarPlantillasObligatorias(tx, p.id, null));
+    if (creados.includes('diagnostico_inicial')) resumen.snapshotsCreados++;
+    resumen.obligatoriasCreadas += creados.filter(t => t !== 'diagnostico_inicial').length;
+  }
+
+  // 3) HU-25 §A: programas activos que YA tenían encuesta → el resto de obligatorias que falten.
+  //    Va antes del paso 2 porque ese termina pronto si no hay respuestas globales.
+  const conEncuesta = await db.programa.findMany({
+    where: {
+      estado: 'activo',
+      plantillasFormulario: { some: { tipoFormulario: 'diagnostico_inicial' } },
+    },
+    select: { id: true, nombre: true },
+  });
+  for (const p of conEncuesta) {
+    if (dryRun) {
+      log(`[dry-run] aseguraría las plantillas obligatorias del programa "${p.nombre}"`);
+      continue;
+    }
+    const creados = await db.$transaction(tx => asegurarPlantillasObligatorias(tx, p.id, null));
+    if (creados.length > 0) log(`programa "${p.nombre}": añadidas ${creados.join(', ')}`);
+    resumen.obligatoriasCreadas += creados.length;
   }
 
   // 2) Respuestas globales enviadas → encuesta de cada programa que ya tenía.

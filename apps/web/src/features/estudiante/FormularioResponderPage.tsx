@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
-import { Breadcrumb, Button, Loading, PageHeader } from '../../components/ui';
+import { ApiError, fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
+import { faltanteTo } from './pendientes';
+import type { FormularioFaltante } from './pendientes';
+import { Alert, Breadcrumb, Button, Loading, PageHeader } from '../../components/ui';
 import type { BreadcrumbItem } from '../../components/ui';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { toast } from '../../components/toast-store';
@@ -46,11 +48,24 @@ interface Formulario {
   nombre: string;
   descripcion: string | null;
   videoUrl?: string | null; // HU-09
+  // HU-25 §C: sesión de la respuesta (solo la jornada, que se responde una vez por sesión).
+  // `iniciada: false` → la sesión aún no empieza: el formulario se ve deshabilitado (§C).
+  sesion?: { id: string; numeroSesion: number; titulo: string; fechaProgramada?: string; iniciada?: boolean } | null;
   campos: Campo[];
   respuesta: { estado: 'draft' | 'submitted'; datos: Record<string, unknown>; enviadoEn: string | null } | null;
 }
 
 type Datos = Record<string, unknown>;
+
+// HU-25 §B: respuesta del submit. Un quiz fallido vuelve con aprobado:false y las preguntas
+// falladas (nunca la opción correcta); el resto de formularios, solo la confirmación.
+interface SubmitResponse {
+  estado: 'draft' | 'submitted';
+  aprobado?: boolean;
+  correctas?: number;
+  total?: number;
+  camposIncorrectos?: string[];
+}
 
 const AUTOSAVE_MS = 30_000; // RNF-09
 
@@ -63,8 +78,12 @@ export function FormularioResponderPage() {
   // Al abrirse desde la vista de programa (?from=), el enlace de "volver" regresa
   // ahí; si no, cae a "Mis programas".
   const backTo = safeInternalPath(searchParams.get('from'), '/estudiante/programas');
+  // HU-25 §C: la jornada se responde POR SESIÓN. La sesión viaja en `?sesionId=` y se propaga
+  // tal cual a GET, draft y submit (el servidor exige y valida la sesión).
+  const sesionId = searchParams.get('sesionId');
+  const sesionQuery = sesionId ? `sesionId=${encodeURIComponent(sesionId)}` : '';
   const navigate = useNavigate();
-  const { t, i18n } = useTranslation(['formularios', 'common']);
+  const { t, i18n } = useTranslation(['formularios', 'common', 'estudiante']);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [datos, setDatos] = useState<Datos>({});
   const [loading, setLoading] = useState(false);
@@ -73,6 +92,12 @@ export function FormularioResponderPage() {
   const [autosaveInfo, setAutosaveInfo] = useState<string | null>(null);
   const [erroresIds, setErroresIds] = useState<Set<string>>(new Set());
   const [showEnviarConfirm, setShowEnviarConfirm] = useState(false);
+  // HU-25 §B: último intento fallido del quiz (reintentos ilimitados).
+  const [resultadoQuiz, setResultadoQuiz] = useState<{ correctas: number; total: number } | null>(null);
+  const [incorrectosIds, setIncorrectosIds] = useState<Set<string>>(new Set());
+  const resultadoQuizRef = useRef<HTMLDivElement>(null);
+  // HU-25 §D: el servidor no deja abrir este formulario hasta completar otro (el primero que falta).
+  const [requerido, setRequerido] = useState<FormularioFaltante | null>(null);
 
   // Autosave: refs para que el intervalo lea el estado vigente sin re-crearse.
   // Guard de StrictMode: solo useRef (bug conocido del proyecto), sin AbortController.
@@ -91,26 +116,31 @@ export function FormularioResponderPage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}?locale=${i18n.language}`)
+    setRequerido(null);
+    fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}?locale=${i18n.language}${sesionQuery ? `&${sesionQuery}` : ''}`)
       .then((res) => res.json())
       .then((data: Formulario) => {
         if (cancelled) return;
         setFormulario(data);
-        if (data.respuesta) {
-          setDatos((data.respuesta.datos as Datos) ?? {});
-          setEnviado(data.respuesta.estado === 'submitted');
-        }
+        // Cada sesión tiene su propia respuesta: al cambiar de sesión no se arrastran datos.
+        setDatos((data.respuesta?.datos as Datos) ?? {});
+        setEnviado(data.respuesta?.estado === 'submitted');
       })
-      .catch((err) => { if (!cancelled) toast.error(translateError(err)); })
+      .catch((err) => {
+        if (cancelled) return;
+        const faltante = faltanteDeError(err);
+        if (faltante) setRequerido(faltante);
+        else toast.error(translateError(err));
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [plantillaId, i18n.language]);
+  }, [plantillaId, i18n.language, sesionQuery]);
 
   const guardarDraft = useCallback(async () => {
     if (savingRef.current || enviadoRef.current) return;
     savingRef.current = true;
     try {
-      await fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}/draft`, {
+      await fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}/draft${sesionQuery ? `?${sesionQuery}` : ''}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ datos: datosRef.current }),
@@ -123,7 +153,7 @@ export function FormularioResponderPage() {
     } finally {
       savingRef.current = false;
     }
-  }, [plantillaId, t]);
+  }, [plantillaId, sesionQuery, t]);
 
   // RNF-09: guardar draft cada 30 s si hay cambios sin persistir.
   useEffect(() => {
@@ -136,13 +166,13 @@ export function FormularioResponderPage() {
   const setValor = (campoId: string, valor: unknown) => {
     dirtyRef.current = true;
     setDatos(prev => ({ ...prev, [campoId]: valor }));
-    setErroresIds(prev => {
-      if (!prev.has(campoId)) return prev;
-      const copia = new Set(prev);
-      copia.delete(campoId);
-      return copia;
-    });
+    setErroresIds(prev => sinCampo(prev, campoId));
+    setIncorrectosIds(prev => sinCampo(prev, campoId));
   };
+
+  const esQuiz = formulario?.tipoFormulario === 'quiz';
+  // HU-25 §C: la jornada de una sesión que aún no empieza se ve, pero no se puede responder.
+  const noIniciada = formulario?.sesion?.iniciada === false;
 
   const camposFaltantes = (): Campo[] =>
     (formulario?.campos ?? []).filter(
@@ -163,6 +193,11 @@ export function FormularioResponderPage() {
       return;
     }
     setErroresIds(new Set());
+    // Un quiz se puede reintentar: no hace falta el aviso de "no podrás editar".
+    if (esQuiz) {
+      confirmarEnvio();
+      return;
+    }
     setShowEnviarConfirm(true);
   };
 
@@ -170,14 +205,24 @@ export function FormularioResponderPage() {
     setShowEnviarConfirm(false);
     setEnviando(true);
     try {
-      await fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}/submit`, {
+      const res = await fetchWithErrorMapping(`${API_URL}/formularios/${plantillaId}/submit${sesionQuery ? `?${sesionQuery}` : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ datos }),
       });
+      const resultado = (await res.json().catch(() => ({}))) as Partial<SubmitResponse>;
       dirtyRef.current = false;
+      if (resultado.aprobado === false) {
+        // Quiz no aprobado: la respuesta sigue en borrador; se marcan las preguntas falladas.
+        setResultadoQuiz({ correctas: resultado.correctas ?? 0, total: resultado.total ?? 0 });
+        setIncorrectosIds(new Set(resultado.camposIncorrectos ?? []));
+        resultadoQuizRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      setResultadoQuiz(null);
+      setIncorrectosIds(new Set());
       setEnviado(true);
-      toast.success(t('formularios:estudiante.success'));
+      toast.success(t(resultado.aprobado ? 'formularios:quiz.aprobado' : 'formularios:estudiante.success'));
       // Al enviar, vuelve a donde se abrió (p. ej. las sesiones del programa). `replace` evita
       // que "atrás" regrese a un formulario ya enviado.
       navigate(backTo, { replace: true });
@@ -199,10 +244,23 @@ export function FormularioResponderPage() {
       <Breadcrumb items={breadcrumbItems} />
       {loading && <Loading label={t('common:loading')} />}
 
+      {requerido && (
+        <Alert variant="warning" icon="🔒">
+          <div>{t('formularios:bloqueo.requiere_formulario')}</div>
+          <div style={{ marginTop: 'var(--space-2)' }}>
+            <Link to={faltanteTo(requerido, backTo)}>{t('formularios:bloqueo.ir_al_formulario')}</Link>
+          </div>
+        </Alert>
+      )}
+
       {formulario && (
         <>
           <PageHeader
-            eyebrow={t(`formularios:tipos.${formulario.tipoFormulario}`)}
+            eyebrow={
+              formulario.sesion
+                ? `${t(`formularios:tipos.${formulario.tipoFormulario}`)} · ${t('estudiante:sesiones.numero', { numero: formulario.sesion.numeroSesion })} — ${formulario.sesion.titulo}`
+                : t(`formularios:tipos.${formulario.tipoFormulario}`)
+            }
             title={formulario.nombre}
             description={formulario.descripcion ?? undefined}
           />
@@ -222,24 +280,51 @@ export function FormularioResponderPage() {
             <div className="gform-sent">✓ {t('formularios:estudiante.submitted_banner')}</div>
           ) : (
             <>
-              <CamposSecciones
-                campos={topLevel}
-                hijosDe={hijosDe}
-                datos={datos}
-                onChange={setValor}
-                t={t}
-                erroresIds={erroresIds}
-              />
+              <div ref={resultadoQuizRef}>
+                {resultadoQuiz && (
+                  <div style={{ marginBottom: 'var(--space-4)' }}>
+                    <Alert variant="warning">
+                      {t('formularios:quiz.resultado', { correctas: resultadoQuiz.correctas, total: resultadoQuiz.total })}
+                    </Alert>
+                  </div>
+                )}
+              </div>
+              {noIniciada && formulario.sesion?.fechaProgramada && (
+                <div style={{ marginBottom: 'var(--space-4)' }}>
+                  <Alert variant="info" icon="🔒">
+                    {t('formularios:sesion.no_iniciada', {
+                      fecha: formatFechaHora(formulario.sesion.fechaProgramada, undefined, i18n.language),
+                    })}
+                  </Alert>
+                </div>
+              )}
+              <fieldset className="gform-fieldset" disabled={noIniciada}>
+                <CamposSecciones
+                  campos={topLevel}
+                  hijosDe={hijosDe}
+                  datos={datos}
+                  onChange={setValor}
+                  t={t}
+                  erroresIds={erroresIds}
+                  incorrectosIds={incorrectosIds}
+                />
+              </fieldset>
 
+              {!noIniciada && (
               <div className="form-footer">
                 {autosaveInfo && <span className="gform-autosave">✓ {autosaveInfo}</span>}
                 <Button variant="secondary" onClick={guardarDraft}>
                   {t('formularios:estudiante.draft_save')}
                 </Button>
                 <Button variant="primary" disabled={enviando} onClick={enviar}>
-                  {enviando ? t('formularios:estudiante.submitting') : t('formularios:estudiante.submit')}
+                  {enviando
+                    ? t('formularios:estudiante.submitting')
+                    : resultadoQuiz
+                      ? t('formularios:quiz.reintentar')
+                      : t('formularios:estudiante.submit')}
                 </Button>
               </div>
+              )}
             </>
           )}
         </>
@@ -258,6 +343,13 @@ export function FormularioResponderPage() {
   );
 }
 
+function sinCampo(ids: Set<string>, campoId: string): Set<string> {
+  if (!ids.has(campoId)) return ids;
+  const copia = new Set(ids);
+  copia.delete(campoId);
+  return copia;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Render por tipo de campo (RF-24; checkboxes = opcion_multiple + multiple).
 // Exportado para reutilizarlo en los recursos de grupo de Fase 3
@@ -272,6 +364,7 @@ interface CampoRendererProps {
   t: (key: string, opts?: Record<string, unknown>) => string;
   numero?: number;
   error?: boolean;
+  incorrecta?: boolean; // HU-25 §B: pregunta fallada en el último intento del quiz
 }
 
 // Agrupa los campos top-level en secciones. Un campo con `configPublica.seccion`
@@ -286,9 +379,10 @@ interface CamposSeccionesProps {
   onChange: (campoId: string, valor: unknown) => void;
   t: (key: string, opts?: Record<string, unknown>) => string;
   erroresIds?: Set<string>;
+  incorrectosIds?: Set<string>;
 }
 
-export function CamposSecciones({ campos, hijosDe, datos, onChange, t, erroresIds }: CamposSeccionesProps) {
+export function CamposSecciones({ campos, hijosDe, datos, onChange, t, erroresIds, incorrectosIds }: CamposSeccionesProps) {
   const grupos: { seccion: string | null; campos: Campo[] }[] = [];
   for (const campo of campos) {
     const seccion = campo.configPublica?.seccion || null;
@@ -319,6 +413,7 @@ export function CamposSecciones({ campos, hijosDe, datos, onChange, t, erroresId
                 t={t}
                 numero={numero}
                 error={erroresIds?.has(campo.id)}
+                incorrecta={incorrectosIds?.has(campo.id)}
               />
             );
           })}
@@ -328,9 +423,9 @@ export function CamposSecciones({ campos, hijosDe, datos, onChange, t, erroresId
   );
 }
 
-export function CampoRenderer({ campo, hijos, valor, onChange, t, numero, error }: CampoRendererProps) {
+export function CampoRenderer({ campo, hijos, valor, onChange, t, numero, error, incorrecta }: CampoRendererProps) {
   return (
-    <div id={`campo-${campo.id}`} className={`gform-card${error ? ' gform-card--error' : ''}`}>
+    <div id={`campo-${campo.id}`} className={`gform-card${error || incorrecta ? ' gform-card--error' : ''}`}>
       {numero !== undefined && <div className="gform-num">{numero}</div>}
       <div className="gform-card-body">
         <div className="gform-question">
@@ -344,6 +439,7 @@ export function CampoRenderer({ campo, hijos, valor, onChange, t, numero, error 
           <CampoInput campo={campo} hijos={hijos} valor={valor} onChange={onChange} t={t} />
         </div>
         {error && <div className="field-error">{t('formularios:estudiante.campo_obligatorio')}</div>}
+        {!error && incorrecta && <div className="field-error">{t('formularios:quiz.pregunta_incorrecta')}</div>}
       </div>
     </div>
   );
@@ -550,4 +646,12 @@ function CampoInput({ campo, hijos, valor, onChange, t }: CampoRendererProps) {
     default:
       return null;
   }
+}
+
+// HU-25 §D: primer formulario que falta según un FORMULARIO_REQUERIDO_PENDIENTE del servidor
+// (`details.faltan`), o null si el error es otro.
+function faltanteDeError(err: unknown): FormularioFaltante | null {
+  if (!(err instanceof ApiError) || err.code !== 'FORMULARIO_REQUERIDO_PENDIENTE') return null;
+  const faltan = (err.details as { faltan?: FormularioFaltante[] } | undefined)?.faltan;
+  return faltan?.[0] ?? null;
 }

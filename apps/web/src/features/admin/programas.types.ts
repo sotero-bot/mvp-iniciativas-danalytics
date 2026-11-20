@@ -54,7 +54,8 @@ export interface PlantillaGlobalLite {
 }
 
 // Tipos de formulario que se congelan en el snapshot del programa (RF-46), en orden.
-export const TIPOS_SNAPSHOT = ['diagnostico_inicial', 'diagnostico_final', 'feedback', 'bitacora', 'plantilla_proyecto'];
+// HU-25 §A: el catálogo (con descubrimiento, quiz, reto_ia y satisfaccion) vive en tiposFormulario.ts.
+export { TIPOS_SNAPSHOT } from './tiposFormulario';
 
 export interface FormState {
   nombre: string;

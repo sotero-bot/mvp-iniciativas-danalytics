@@ -44,16 +44,18 @@ function programa(overrides: Record<string, unknown> = {}) {
 // Vínculos N:M SesionFormulario tal como los devuelve el select anidado del servicio.
 function enSesiones(...numeros: number[]) {
   return numeros.map((n) => ({
-    sesion: { numeroSesion: n, titulo: `Sesión ${n}`, fechaProgramada: n === 1 ? pasado : futuro },
+    sesion: { id: `s${n}`, numeroSesion: n, titulo: `Sesión ${n}`, fechaProgramada: n === 1 ? pasado : futuro },
   }));
 }
 
+// Formulario genérico NO recurrente (una respuesta en total): la jornada (feedback), que se
+// responde por sesión (HU-25 §C), tiene su propio bloque de tests al final.
 function plantilla(overrides: Record<string, unknown> = {}) {
   return {
     id: 'pl-fb',
-    nombre: 'Feedback',
+    nombre: 'Encuesta de salida',
     programaId: 'p1',
-    tipoFormulario: 'feedback',
+    tipoFormulario: 'diagnostico_final',
     sesiones: [],
     programa: { id: 'p1', nombre: 'Programa 1' },
     respuestas: [],
@@ -69,6 +71,8 @@ function build(opts: { programas?: unknown[]; plantillas?: unknown[]; matriculas
   };
   const scope = {
     programaScope: vi.fn().mockReturnValue({}),
+    // HU-25 §D: el flujo (bloqueos) tiene su propio spec en tests/flujo; aquí, sin bloqueos.
+    cargarFlujo: vi.fn().mockResolvedValue(null),
     assertProgramaAccessible: opts.accesoDenegado
       ? vi.fn().mockRejectedValue({ code: 'FORBIDDEN' })
       : vi.fn().mockResolvedValue(undefined),
@@ -224,5 +228,68 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
     const { controller, prisma } = build({ accesoDenegado: true });
     await expect(controller.pendientesPrograma('ajeno', ESTUDIANTE)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(prisma.plantillaFormulario.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('HU-25 §C — la jornada (feedback) es un pendiente POR SESIÓN', () => {
+  const hace = (dias: number) => new Date(Date.now() - dias * 86_400_000);
+  const ligada = (n: number, fechaProgramada: Date) => ({
+    sesion: { id: `s${n}`, numeroSesion: n, titulo: `Sesión ${n}`, fechaProgramada },
+  });
+  const jornada = (overrides: Record<string, unknown> = {}) =>
+    plantilla({ id: 'pl-jor', nombre: 'Jornada', tipoFormulario: 'feedback', ...overrides });
+
+  it('un pendiente por cada sesión ligada YA iniciada sin respuesta; las futuras no cuentan', async () => {
+    const { controller } = build({
+      plantillas: [jornada({ sesiones: [ligada(3, futuro), ligada(2, hace(1)), ligada(1, hace(8))] })],
+    });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.total).toBe(2);
+    expect(r.generales).toEqual([]);
+    expect(r.porSesion.map((s: any) => s.numeroSesion)).toEqual([1, 2]);
+    expect(r.porSesion[0].items).toEqual([
+      expect.objectContaining({ tipo: 'formulario', plantillaId: 'pl-jor', sesionId: 's1', sesiones: [expect.objectContaining({ numeroSesion: 1 })] }),
+    ]);
+    expect(r.porSesion[1].items).toEqual([
+      expect.objectContaining({ plantillaId: 'pl-jor', sesionId: 's2', sesiones: [expect.objectContaining({ numeroSesion: 2 })] }),
+    ]);
+  });
+
+  it('la respuesta ENVIADA de una sesión solo resuelve esa sesión; un draft no resuelve nada', async () => {
+    const { controller } = build({
+      plantillas: [
+        jornada({
+          sesiones: [ligada(1, hace(8)), ligada(2, hace(1)), ligada(4, hace(2))],
+          respuestas: [
+            { estado: 'submitted', sesionId: 's1' },
+            { estado: 'draft', sesionId: 's2' },
+            { estado: 'submitted', sesionId: null }, // heredada (antes de HU-25): no es de ninguna sesión
+          ],
+        }),
+      ],
+    });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.porSesion.map((s: any) => s.numeroSesion)).toEqual([2, 4]);
+    expect(r.total).toBe(2);
+  });
+
+  it('jornada sin sesiones ligadas → ningún pendiente', async () => {
+    const { controller } = build({ plantillas: [jornada()] });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.total).toBe(0);
+  });
+
+  it('el resto de formularios no lleva sesionId', async () => {
+    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(1) })] });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.porSesion[0].items[0].sesionId).toBeNull();
+  });
+
+  it('la consulta pide el id de las sesiones ligadas y el sesionId de las respuestas', async () => {
+    const { controller, prisma } = build();
+    await controller.pendientesPrograma('p1', ESTUDIANTE);
+    const select = prisma.plantillaFormulario.findMany.mock.calls[0][0].select;
+    expect(select.sesiones.select.sesion.select.id).toBe(true);
+    expect(select.respuestas.select.sesionId).toBe(true);
   });
 });

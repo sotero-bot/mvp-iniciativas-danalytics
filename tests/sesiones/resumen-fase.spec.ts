@@ -53,7 +53,7 @@ function buildController(programas: unknown[]) {
     plantillaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
     participantePrograma: { findMany: vi.fn().mockResolvedValue([]) },
   };
-  const scopeStub = { programaScope: vi.fn().mockReturnValue({}), graciaVencida: vi.fn().mockReturnValue(false) };
+  const scopeStub = { programaScope: vi.fn().mockReturnValue({}), graciaVencida: vi.fn().mockReturnValue(false), cargarFlujo: vi.fn().mockResolvedValue(null) };
   const pendientes = new PendientesEstudianteService(prismaMock as any, scopeStub as any);
   const controller = new ActorSesionesController(prismaMock as any, scopeStub as any, {} as any, pendientes);
   return { controller, prismaMock };

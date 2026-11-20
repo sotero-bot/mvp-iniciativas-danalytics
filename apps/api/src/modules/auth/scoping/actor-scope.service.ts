@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 import { AppError } from '../../../shared/errors/AppError';
 import { addBusinessDays } from '../../../shared/utils/businessDays';
+import { faltanRecurso, type FlujoEstudiante, type RecursoBloqueable } from '../../../shared/catalogos/flujo-formularios';
+import { TIPOS_INDIVIDUALES } from '../../formularios/application/tipos-formulario';
 import { AuthUser } from '../guards/auth-user';
+
+type FlujoPrisma = Pick<PrismaClient, 'plantillaFormulario' | 'sesion'>;
 
 type ProgramaAccesoRow = {
   id: string;
@@ -115,6 +119,62 @@ export class ActorScopeService {
     }
     const vigenteHasta = addBusinessDays(programa.fechaFin, programa.diasGracia);
     return vigenteHasta.getTime() < Date.now();
+  }
+
+  /**
+   * HU-25 §D: estado del flujo de formularios del ESTUDIANTE en un programa (plantillas activas
+   * individuales con SUS respuestas, y las sesiones con sus formularios ligados). `null` para
+   * cualquier otro rol: el motor de bloqueos solo aplica al estudiante. No comprueba el acceso al
+   * programa: el llamador ya lo hizo.
+   */
+  async cargarFlujo(prisma: FlujoPrisma, actor: AuthUser, programaId: string): Promise<FlujoEstudiante | null> {
+    if (actor.role !== 'estudiante') return null;
+    const [plantillas, sesiones] = await Promise.all([
+      prisma.plantillaFormulario.findMany({
+        // Un quiz sin preguntas no se puede aprobar: no se exige (no bloquea a nadie).
+        where: {
+          programaId,
+          activa: true,
+          tipoFormulario: { in: [...TIPOS_INDIVIDUALES] },
+          NOT: { tipoFormulario: 'quiz', campos: { none: {} } },
+        },
+        select: {
+          id: true,
+          tipoFormulario: true,
+          respuestas: { where: { usuarioRespondienteId: actor.sub }, select: { estado: true, sesionId: true } },
+        },
+      }),
+      prisma.sesion.findMany({
+        where: { programaId },
+        select: { id: true, numeroSesion: true, tipo: true, fechaProgramada: true, formularios: { select: { plantillaId: true } } },
+      }),
+    ]);
+    return {
+      plantillas,
+      sesiones: sesiones.map(({ formularios, ...s }) => ({ ...s, plantillaIds: formularios.map((f) => f.plantillaId) })),
+    };
+  }
+
+  /**
+   * HU-25 §D: si al ESTUDIANTE le falta un formulario requerido para el recurso, lanza
+   * `FORMULARIO_REQUERIDO_PENDIENTE` (403) con `details: { plantillaIds, faltan }` para que la web
+   * enlace al formulario (`faltan[].sesionId` en la jornada). Facilitador/admin nunca se bloquean.
+   */
+  async assertRequisitosCumplidos(
+    prisma: FlujoPrisma,
+    actor: AuthUser,
+    programaId: string,
+    recurso: RecursoBloqueable,
+    opts: { sesionId?: string | null; plantillaId?: string | null } = {},
+  ): Promise<void> {
+    const flujo = await this.cargarFlujo(prisma, actor, programaId);
+    if (!flujo) return;
+    const faltan = faltanRecurso(flujo, recurso, opts, Date.now());
+    if (faltan.length > 0) {
+      throw new AppError('FORMULARIO_REQUERIDO_PENDIENTE', {
+        details: { plantillaIds: [...new Set(faltan.map((f) => f.plantillaId))], faltan },
+      });
+    }
   }
 
   private async findProgramaScoped(

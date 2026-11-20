@@ -4,7 +4,7 @@ import { EnlaceRecursos } from '../../components/EnlaceRecursos';
 import { DocenteInline } from '../../components/DocenteInline';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
-import { Breadcrumb, PageHeader, Loading, EmptyState, StatusBadge, DataTable, ProgressBar } from '../../components/ui';
+import { Alert, Breadcrumb, PageHeader, Loading, EmptyState, StatusBadge, DataTable, ProgressBar } from '../../components/ui';
 import type { StatusVariant, DataTableColumn } from '../../components/ui';
 import { formatFechaHora } from '../../shared/formatDate';
 import { toast } from '../../components/toast-store';
@@ -13,6 +13,8 @@ import { GrupoIntegrantes } from './GrupoIntegrantes';
 import { GrupoRecursosEstado } from './GrupoRecursosEstado';
 import type { MiGrupo } from './GrupoRecursosEstado';
 import type { TipoSesion } from '../admin/programas.types';
+import { bloqueoDe, faltanteTo, gateFormulariosActivo } from './pendientes';
+import type { Bloqueo, FormularioFaltante, PendientesAgrupados } from './pendientes';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -29,6 +31,11 @@ interface Sesion {
   facilitadores: { id: string; nombre: string }[];
   timezone: string;
   bloqueada: boolean;
+  // HU-25 §D: por qué está bloqueado el material ('formulario' manda sobre 'tiempo'); si
+  // `accesoBloqueado`, tampoco se muestran sus formularios ligados. `faltan`: qué lo desbloquea.
+  motivoBloqueo?: 'tiempo' | 'formulario' | null;
+  accesoBloqueado?: boolean;
+  faltan?: FormularioFaltante[];
   desbloqueaEn: string;
 }
 
@@ -68,11 +75,16 @@ interface FormularioDisponible {
   tipoFormulario: string;
   nombre: string;
   descripcion: string | null;
-  estado: 'pendiente' | 'en_progreso' | 'enviado';
+  estado: EstadoFormulario;
   enviadoEn: string | null;
-  // HU-13: sesiones del programa a las que está ligado (N:M).
-  sesiones: { numeroSesion: number; titulo: string }[];
+  // HU-25 §C: la jornada se responde una vez POR SESIÓN (`?sesionId=`).
+  recurrente: boolean;
+  // HU-13: sesiones del programa a las que está ligado (N:M). `estado` es el de esa sesión en un
+  // formulario recurrente y el del formulario en el resto; `iniciada`: ya se puede responder.
+  sesiones: { id: string; numeroSesion: number; titulo: string; fechaProgramada: string; iniciada: boolean; estado: EstadoFormulario }[];
 }
+
+type EstadoFormulario = 'pendiente' | 'en_progreso' | 'enviado';
 
 interface FasePrograma {
   fase: 1 | 2 | 3;
@@ -98,6 +110,8 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const [grupos, setGrupos] = useState<MiGrupo[]>([]);
   const [fase, setFase] = useState<FasePrograma | null>(null);
   const [resumenPrograma, setResumenPrograma] = useState<ProgramaResumen | null>(null);
+  // HU-25 §D: bloqueos del flujo de formularios según el servidor (la autoridad).
+  const [bloqueos, setBloqueos] = useState<Bloqueo[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -111,9 +125,11 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
       fetchWithErrorMapping(`${API_URL}/estudiante/resumen`).then((r) => r.json()),
       // HU-12: el nombre del programa llega resuelto del servidor, no se deduce por rebote.
       fetchWithErrorMapping(`${API_URL}/programas/${programaId}/resumen`).then((r) => r.json()),
+      fetchWithErrorMapping(`${API_URL}/estudiante/programas/${programaId}/pendientes`).then((r) => r.json()),
     ])
-      .then(([ses, forms, grps, resumen, prog]: [Sesion[], FormularioDisponible[], MiGrupo[], { programas: { id: string; fase: FasePrograma }[] }, ProgramaResumen]) => {
+      .then(([ses, forms, grps, resumen, prog, pend]: [Sesion[], FormularioDisponible[], MiGrupo[], { programas: { id: string; fase: FasePrograma }[] }, ProgramaResumen, PendientesAgrupados]) => {
         if (cancelled) return;
+        setBloqueos(pend.bloqueos ?? []);
         setResumenPrograma(prog);
         setFase(resumen.programas.find((p) => p.id === programaId)?.fase ?? null);
         setSesiones(ses);
@@ -129,7 +145,12 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const encuestaInicio = formularios.find(
     (f) => f.programaId === programaId && f.tipoFormulario === 'diagnostico_inicial',
   );
-  const gateActivo = !!encuestaInicio && encuestaInicio.estado !== 'enviado';
+  // HU-25 §D: el gate lo decide el servidor (bloqueo `formularios`), que además lo hace cumplir.
+  const gateActivo = gateFormulariosActivo(bloqueos);
+  // Nombre de un formulario del programa (para decir qué falta) y número de una sesión.
+  const nombreFormulario = (id: string) => formularios.find((f) => f.id === id)?.nombre ?? '—';
+  const numeroSesion = (id: string | null) => sesiones.find((x) => x.id === id)?.numeroSesion ?? null;
+  const quizzesPendientes = bloqueoDe(bloqueos, 'plantillas_grupo')?.faltan ?? [];
 
   const misGrupos = grupos.filter((g) => g.programa.id === programaId);
   // Formularios propios del programa (feedback, diagnóstico final). El diagnóstico
@@ -137,6 +158,8 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const formulariosPrograma = formularios.filter(
     (f) => f.programaId === programaId && f.tipoFormulario !== 'diagnostico_inicial',
   );
+  // HU-25 §C: la jornada (recurrente) se responde desde cada sesión, no desde el listado general.
+  const formulariosGenerales = formulariosPrograma.filter((f) => !f.recurrente);
   const programaNombre =
     resumenPrograma?.nombre ??
     formulariosPrograma[0]?.programa?.nombre ??
@@ -299,6 +322,8 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
                         t={t}
                         formularios={formulariosPrograma.filter((f) => f.sesiones.some((x) => x.numeroSesion === s.numeroSesion))}
                         from={from}
+                        nombreFormulario={nombreFormulario}
+                        numeroSesion={numeroSesion}
                       />
                     ))}
                   </div>
@@ -318,24 +343,31 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                     {misGrupos.map((g) => (
-                      <GrupoCard key={g.id} grupo={g} from={from} userId={userId} />
+                      <GrupoCard
+                        key={g.id}
+                        grupo={g}
+                        from={from}
+                        userId={userId}
+                        quizzesPendientes={quizzesPendientes}
+                        nombreFormulario={nombreFormulario}
+                      />
                     ))}
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Formularios propios del programa (feedback / diagnóstico final).
-                Se oculta por completo si no hay ninguno. */}
-            {formulariosPrograma.length > 0 && (
+            {/* Formularios propios del programa (diagnóstico final, quizzes…). La jornada
+                (recurrente) no va aquí: se responde desde cada sesión. Se oculta si no hay ninguno. */}
+            {formulariosGenerales.length > 0 && (
               <div className="section-card home-panel">
                 <div className="section-card-header">
                   <span className="section-card-title">{t('estudiante:programa.formularios_title')}</span>
-                  <span className="count-badge">{formulariosPrograma.length}</span>
+                  <span className="count-badge">{formulariosGenerales.length}</span>
                 </div>
                 <div className="section-card-body">
                   <div className="card-grid">
-                    {formulariosPrograma.map((f) => (
+                    {formulariosGenerales.map((f) => (
                       <FormularioCard key={f.id} formulario={f} from={from} />
                     ))}
                   </div>
@@ -411,8 +443,20 @@ function EncuestaInicioCard({
   );
 }
 
-function GrupoCard({ grupo: g, from, userId }: { grupo: MiGrupo; from: string; userId: string }) {
-  const { t } = useTranslation(['formularios']);
+function GrupoCard({
+  grupo: g,
+  from,
+  userId,
+  quizzesPendientes,
+  nombreFormulario,
+}: {
+  grupo: MiGrupo;
+  from: string;
+  userId: string;
+  quizzesPendientes: FormularioFaltante[];
+  nombreFormulario: (id: string) => string;
+}) {
+  const { t } = useTranslation(['formularios', 'estudiante']);
 
   return (
     <div className="card" style={{ padding: 'var(--space-5)' }}>
@@ -437,6 +481,21 @@ function GrupoCard({ grupo: g, from, userId }: { grupo: MiGrupo; from: string; u
       <div style={{ marginBottom: 'var(--space-4)' }}>
         <GrupoIntegrantes miembros={g.miembros} userId={userId} />
       </div>
+
+      {/* HU-25 §D (decisión 5): sin TODOS sus quizzes aprobados, ESTE integrante no abre la bitácora
+          ni la plantilla del proyecto (el servidor responde 403). */}
+      {quizzesPendientes.length > 0 && !g.finalizado && (
+        <div style={{ marginBottom: 'var(--space-4)' }}>
+          <Alert variant="warning" icon="🔒">
+            <div>{t('estudiante:programa.quizzes_pendientes')}</div>
+            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginTop: 'var(--space-2)' }}>
+              {quizzesPendientes.map((q) => (
+                <Link key={q.plantillaId} to={faltanteTo(q, from)}>{nombreFormulario(q.plantillaId)}</Link>
+              ))}
+            </div>
+          </Alert>
+        </div>
+      )}
 
       <GrupoRecursosEstado grupo={g} from={from} />
     </div>
@@ -479,13 +538,30 @@ function SesionCard({
   t,
   formularios,
   from,
+  nombreFormulario,
+  numeroSesion,
 }: {
   sesion: Sesion;
   lang: string;
   t: ReturnType<typeof useTranslation>['t'];
   formularios: FormularioDisponible[];
   from: string;
+  nombreFormulario: (id: string) => string;
+  numeroSesion: (id: string | null) => number | null;
 }) {
+  // HU-25 §D: bloqueada por un formulario → candado con el primero que falta y enlace a él.
+  const faltante = s.motivoBloqueo === 'formulario' ? s.faltan?.[0] ?? null : null;
+  const porTiempo = new Date(s.desbloqueaEn).getTime() > Date.now();
+  // Sin acceso a la sesión no se muestran sus formularios ligados (lo exige el servidor).
+  const formulariosVisibles = s.accesoBloqueado ? [] : formularios;
+  const textoFaltante = (f: FormularioFaltante) => {
+    const formulario = nombreFormulario(f.plantillaId);
+    if (f.sesionId && f.sesionId === s.id) return t('estudiante:sesiones.bloqueo_material_jornada', { formulario });
+    const numero = numeroSesion(f.sesionId);
+    return numero !== null
+      ? t('estudiante:sesiones.bloqueo_formulario_sesion', { formulario, numero })
+      : t('estudiante:sesiones.bloqueo_formulario', { formulario });
+  };
   return (
     <div className="card" style={{ padding: 'var(--space-4)', opacity: s.bloqueada ? 0.6 : 1 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
@@ -502,7 +578,17 @@ function SesionCard({
             </div>
           )}
         </div>
-        {s.bloqueada ? (
+        {faltante ? (
+          <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-1)', fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+            <span>🔒 {textoFaltante(faltante)}</span>
+            <Link to={faltanteTo(faltante, from)}>{t('estudiante:sesiones.ir_formulario')}</Link>
+            {porTiempo && (
+              <span>
+                {t('estudiante:sesiones.se_desbloquea', { fecha: formatFechaHora(s.desbloqueaEn, s.timezone, lang) })}
+              </span>
+            )}
+          </span>
+        ) : s.bloqueada ? (
           <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
             🔒 {t('estudiante:sesiones.se_desbloquea', {
               fecha: formatFechaHora(s.desbloqueaEn, s.timezone, lang),
@@ -534,27 +620,43 @@ function SesionCard({
         )}
       </div>
       {/* HU-13: formularios que el estudiante responde tras esta sesión. */}
-      {formularios.length > 0 && (
+      {formulariosVisibles.length > 0 && (
         <div style={{ marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--color-border)' }}>
           <div className="eyebrow" style={{ marginBottom: 'var(--space-2)' }}>{t('estudiante:sesiones.formularios_sesion')}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-            {formularios.map((f) => (
-              <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.9rem' }}>{f.nombre}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                  <StatusBadge variant={ESTADO_VARIANT[f.estado] ?? 'neutral'}>
-                    {t(`formularios:estudiante.estado.${f.estado}`)}
-                  </StatusBadge>
-                  <Link className="btn" to={`/estudiante/formularios/${f.id}?from=${encodeURIComponent(from)}`}>
-                    {f.estado === 'pendiente'
-                      ? t('formularios:estudiante.responder')
-                      : f.estado === 'en_progreso'
-                        ? t('formularios:estudiante.continuar')
-                        : t('formularios:estudiante.ver_estado')}
-                  </Link>
-                </span>
-              </div>
-            ))}
+            {formulariosVisibles.map((f) => {
+              // HU-25 §C: la jornada (recurrente) tiene estado y respuesta propios de ESTA sesión, y
+              // solo se responde desde que la sesión empieza.
+              const deSesion = f.sesiones.find((x) => x.id === s.id);
+              const estado = f.recurrente ? deSesion?.estado ?? 'pendiente' : f.estado;
+              const habilitado = !f.recurrente || !!deSesion?.iniciada;
+              const query = f.recurrente ? `sesionId=${encodeURIComponent(s.id)}&` : '';
+              return (
+                <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.9rem' }}>{f.nombre}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                    {habilitado ? (
+                      <>
+                        <StatusBadge variant={ESTADO_VARIANT[estado] ?? 'neutral'}>
+                          {t(`formularios:estudiante.estado.${estado}`)}
+                        </StatusBadge>
+                        <Link className="btn" to={`/estudiante/formularios/${f.id}?${query}from=${encodeURIComponent(from)}`}>
+                          {estado === 'pendiente'
+                            ? t('formularios:estudiante.responder')
+                            : estado === 'en_progreso'
+                              ? t('formularios:estudiante.continuar')
+                              : t('formularios:estudiante.ver_estado')}
+                        </Link>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                        {t('estudiante:sesiones.formulario_al_iniciar')}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

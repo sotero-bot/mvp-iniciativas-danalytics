@@ -25,6 +25,12 @@ export interface FormularioDatos {
   tipoFormulario: string;
   /** El estudiante ya envió (`submitted`) su respuesta. */
   respondido: boolean;
+  /**
+   * HU-25 §C: en un tipo recurrente (la jornada) hay UNA fila por sesión ligada ya iniciada;
+   * `sesionId`/`sesionNumero` identifican esa sesión. null en los tipos de una sola respuesta.
+   */
+  sesionId?: string | null;
+  sesionNumero?: number | null;
 }
 
 export interface ParticipanteDatos {
@@ -66,8 +72,14 @@ export interface EnvioPrevio {
 export interface ProgramaVars {
   programaId: string;
   programaNombre: string;
-  /** Formularios pendientes (solo `recordatorio_formularios`). */
-  formularios?: { plantillaId: string; nombre: string; tipoFormulario: string }[];
+  /** Formularios pendientes (solo `recordatorio_formularios`). La jornada lleva su sesión. */
+  formularios?: {
+    plantillaId: string;
+    nombre: string;
+    tipoFormulario: string;
+    sesionId?: string | null;
+    sesionNumero?: number | null;
+  }[];
   /** Entregables que faltan (reto). */
   faltantes?: Entregable[];
   /** Solo `aviso_facilitador_reto_proximo`. */
@@ -185,7 +197,8 @@ export function candidatosFormularios(
   for (const p of programas.filter(programaElegible)) {
     for (const part of p.participantes.filter(matriculaElegible)) {
       // Misma regla que PendientesEstudianteService: la encuesta de ingreso se pide en borrador
-      // y activo; el resto de formularios solo en programas activos.
+      // y activo; el resto de formularios solo en programas activos. La jornada (HU-25 §C) ya
+      // llega como una fila por sesión ligada e iniciada (la arma RecordatoriosService).
       const pendientes = part.formularios.filter(
         (f) =>
           !f.respondido &&
@@ -199,7 +212,12 @@ export function candidatosFormularios(
         vars: {
           programaId: p.id,
           programaNombre: p.nombre,
-          formularios: pendientes.map((f) => ({ plantillaId: f.plantillaId, nombre: f.nombre, tipoFormulario: f.tipoFormulario })),
+          formularios: pendientes.map((f) => ({
+            plantillaId: f.plantillaId,
+            nombre: f.nombre,
+            tipoFormulario: f.tipoFormulario,
+            ...(f.sesionId ? { sesionId: f.sesionId, sesionNumero: f.sesionNumero ?? null } : {}),
+          })),
         },
       });
     }

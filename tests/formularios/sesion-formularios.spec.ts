@@ -139,3 +139,49 @@ describe('PUT admin/sesiones/:id/formularios', () => {
     expect(asegurarSnapshot).not.toHaveBeenCalled();
   });
 });
+
+describe('PUT admin/sesiones/:id/formularios — la jornada solo en sesiones de entrenamiento (HU-25 decisión 4b)', () => {
+  it.each(['entendimiento', 'mentoria'])('feedback del programa en una sesión de %s → JORNADA_SOLO_ENTRENAMIENTO sin escribir', async (tipo) => {
+    const { controller, prisma } = build({
+      sesion: { id: 's1', programaId: 'p1', tipo },
+      plantillas: [{ id: 'a', tipoFormulario: 'feedback' }],
+    });
+    await expect(controller.setSesionFormularios('s1', { plantillaIds: ['a'] })).rejects.toMatchObject({
+      code: 'JORNADA_SOLO_ENTRENAMIENTO',
+      details: { campo: 'plantillaIds' },
+    });
+    expect(prisma.sesionFormulario.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('feedback del CATÁLOGO en una sesión de mentoría → rechazado sin fijar snapshot', async () => {
+    const { controller, asegurarSnapshot } = build({
+      sesion: { id: 's1', programaId: 'p1', tipo: 'mentoria' },
+      globales: [{ id: 'g1', tipoFormulario: 'feedback' }],
+    });
+    await expect(
+      controller.setSesionFormularios('s1', { plantillaIds: ['g1'] }, { sub: 'admin1' } as any),
+    ).rejects.toMatchObject({ code: 'JORNADA_SOLO_ENTRENAMIENTO' });
+    expect(asegurarSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('diagnostico_final sí se liga a una sesión de mentoría', async () => {
+    const { controller } = build({
+      sesion: { id: 's1', programaId: 'p1', tipo: 'mentoria' },
+      plantillas: [{ id: 'df', tipoFormulario: 'diagnostico_final' }],
+    });
+    expect(await controller.setSesionFormularios('s1', { plantillaIds: ['df'] })).toEqual({ plantillaIds: ['df'] });
+  });
+
+  it('feedback en una sesión de entrenamiento → se liga', async () => {
+    const { controller } = build({
+      sesion: { id: 's1', programaId: 'p1', tipo: 'entrenamiento' },
+      plantillas: [{ id: 'a', tipoFormulario: 'feedback' }],
+    });
+    expect(await controller.setSesionFormularios('s1', { plantillaIds: ['a'] })).toEqual({ plantillaIds: ['a'] });
+  });
+
+  it('desligar todo en una sesión de mentoría siempre se permite', async () => {
+    const { controller } = build({ sesion: { id: 's1', programaId: 'p1', tipo: 'mentoria' } });
+    expect(await controller.setSesionFormularios('s1', { plantillaIds: [] })).toEqual({ plantillaIds: [] });
+  });
+});

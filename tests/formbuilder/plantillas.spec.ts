@@ -183,6 +183,23 @@ describe('AdminFormulariosController — duplicar (RF-23)', () => {
     const padre = creates.find(c => c.etiqueta === 'G');
     expect(hijo.campoPadreId).toBe(padre.id);
     expect(hijo.campoPadreId).not.toBe('c1');
+    // HU-25: la nueva versión de un GLOBAL recuerda la anterior (linaje de versiones), para que
+    // la copia por programa no trate v2 de un quiz como un quiz distinto de v1.
+    expect(copia).toMatchObject({ snapshotDeId: 'pl1' });
+  });
+
+  it('duplicar una copia de programa no le inventa linaje (snapshotDeId queda null)', async () => {
+    const { controller } = buildController({
+      plantillaFormulario: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'pp1', programaId: 'prog1', tipoFormulario: 'quiz', nombre: 'Q', descripcion: null, version: 1, campos: [],
+        }),
+        update: vi.fn(),
+        create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ ...data })),
+      },
+    });
+    const copia = await controller.duplicarPlantilla('pp1', ACTOR);
+    expect(copia.snapshotDeId ?? null).toBeNull();
   });
 });
 

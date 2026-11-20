@@ -5,17 +5,20 @@ import { Modal, Field, InfoTooltip } from '../../components/ui';
 import { toast } from '../../components/toast-store';
 import { esUrlHttpValida, normalizarUrlHttp } from '../../shared/urlExterna';
 import { TIPOS_SESION, type Sesion, type TipoSesion } from './programas.types';
+import {
+  TIPOS_POR_SESION,
+  formulariosOfrecidos,
+  seleccionParaTipo,
+  type OpcionFormularioSesion,
+} from './sesionFormularios';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
 // HU-13: formularios que el estudiante responde tras una sesión (N:M). El admin elige del
 // CATÁLOGO (versión activa); al guardar, el servidor fija esa versión en el programa. `id` es el
 // id del formulario ya fijado en el programa o, si aún no lo está, el del catálogo.
-interface OpcionFormulario {
-  id: string;
-  nombre: string;
-  version: number;
-}
+// HU-25 decisión 4b: la jornada (feedback) solo se ofrece en sesiones de entrenamiento.
+type OpcionFormulario = OpcionFormularioSesion;
 interface PlantillaLista {
   id: string;
   nombre: string;
@@ -24,7 +27,6 @@ interface PlantillaLista {
   activa: boolean;
   snapshotDeId: string | null;
 }
-const TIPOS_POR_SESION = ['feedback', 'diagnostico_final'];
 
 // ─────────────────────────────────────────────────────────────
 // Modal para crear/editar sesión
@@ -66,6 +68,8 @@ export function SesionFormModal({
 
   const [opciones, setOpciones] = useState<OpcionFormulario[]>([]);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  // Vínculos tal como están en el servidor: se restauran si el guardado de la sesión falla.
+  const ligadosIniciales = useRef<string[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -80,25 +84,36 @@ export function SesionFormModal({
         const enCatalogo = catalogo.filter(f => f.activa && TIPOS_POR_SESION.includes(f.tipoFormulario));
         const propios = delPrograma.filter(f => TIPOS_POR_SESION.includes(f.tipoFormulario));
         const ligados = new Set(vinculos?.plantillaIds ?? []);
+        ligadosIniciales.current = [...ligados];
 
         const lista: OpcionFormulario[] = enCatalogo.map(g => {
           const fijado = propios.find(p => p.snapshotDeId === g.id);
-          return { id: fijado?.id ?? g.id, nombre: g.nombre, version: g.version };
+          return { id: fijado?.id ?? g.id, nombre: g.nombre, version: g.version, tipoFormulario: g.tipoFormulario };
         });
         // Versiones anteriores ya ligadas a la sesión: se muestran para poder cambiarlas por otra.
         const idsCatalogo = new Set(enCatalogo.map(g => g.id));
         for (const p of propios) {
           if (ligados.has(p.id) && !(p.snapshotDeId && idsCatalogo.has(p.snapshotDeId))) {
-            lista.push({ id: p.id, nombre: p.nombre, version: p.version });
+            lista.push({ id: p.id, nombre: p.nombre, version: p.version, tipoFormulario: p.tipoFormulario });
           }
         }
         setOpciones(lista);
-        setSeleccion(ligados);
+        // Una jornada ligada a una sesión que no es de entrenamiento (dato previo a la regla) no
+        // se ofrece: se desmarca y se desliga al guardar.
+        setSeleccion(seleccionParaTipo(ligados, lista, editing?.tipo ?? 'entrenamiento'));
       } catch {
         // Silencioso: sin formularios el resto del modal sigue funcionando.
       }
     })();
   }, [programaId, editing?.id]);
+
+  // Al cambiar el tipo de sesión se desmarcan los formularios que ese tipo no admite (la jornada).
+  const cambiarTipo = (tipo: TipoSesion) => {
+    setForm(f => ({ ...f, tipo }));
+    setSeleccion(prev => seleccionParaTipo(prev, opciones, tipo));
+  };
+  const ofrecidos = formulariosOfrecidos(opciones, form.tipo);
+  const ocultaJornada = ofrecidos.length < opciones.length;
 
   const toggleFormulario = (id: string) =>
     setSeleccion(prev => {
@@ -185,15 +200,34 @@ export function SesionFormModal({
         urlRecursos: normalizarUrlHttp(form.urlRecursos),
         estado: form.estado,
       };
+      // N:M: se reemplaza el conjunto de formularios de la sesión (necesita su id).
+      const guardarFormularios = (id: string, plantillaIds: string[] = [...seleccion]) =>
+        fetchWithErrorMapping(`${API_URL}/admin/sesiones/${id}/formularios`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plantillaIds }),
+        });
+      // HU-25 decisión 4b: el servidor no deja cambiar a un tipo sin jornada mientras la sesión
+      // tenga una ligada, ni ligarla a uno que no sea de entrenamiento. Por eso, al pasar a un
+      // tipo sin jornada, primero se guardan los formularios (la desliga) y luego la sesión.
+      const formulariosAntes = !!editing && form.tipo !== 'entrenamiento';
+      if (editing && formulariosAntes) await guardarFormularios(editing.id);
+
       // Se guarda primero la sesión (POST/PATCH) para tener su id; la presign de la
       // presentación (skill s3-key-naming) lo necesita para construir la key.
       let sesionId = editing?.id ?? '';
       if (editing) {
-        await fetchWithErrorMapping(`${API_URL}/admin/sesiones/${editing.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
+        try {
+          await fetchWithErrorMapping(`${API_URL}/admin/sesiones/${editing.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+        } catch (err) {
+          // La sesión no cambió de tipo: se vuelven a ligar los formularios que se desligaron antes.
+          if (formulariosAntes) await guardarFormularios(editing.id, ligadosIniciales.current).catch(() => undefined);
+          throw err;
+        }
       } else {
         const creada = await fetchWithErrorMapping(`${API_URL}/admin/programas/${programaId}/sesiones`, {
           method: 'POST',
@@ -224,12 +258,7 @@ export function SesionFormModal({
         });
       }
 
-      // N:M: se reemplaza el conjunto de formularios de la sesión (ya guardada, tiene id).
-      await fetchWithErrorMapping(`${API_URL}/admin/sesiones/${sesionId}/formularios`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plantillaIds: [...seleccion] }),
-      });
+      if (!formulariosAntes) await guardarFormularios(sesionId);
 
       const tituloPt = form.tituloPt.trim();
       const descripcionPt = form.descripcionPt.trim();
@@ -335,7 +364,7 @@ export function SesionFormModal({
               <select
                 className="input"
                 value={form.tipo}
-                onChange={e => setForm(f => ({ ...f, tipo: e.target.value as TipoSesion }))}
+                onChange={e => cambiarTipo(e.target.value as TipoSesion)}
                 required
               >
                 {TIPOS_SESION.map(tipo => (
@@ -482,15 +511,20 @@ export function SesionFormModal({
             <legend style={{ padding: '0 6px', fontSize: '0.85rem', fontWeight: 600 }}>
               {t('admin:programas.sesiones.formularios.legend')}
             </legend>
-            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: 8 }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-2)' }}>
               {t('admin:programas.sesiones.formularios.hint')}
             </div>
-            {opciones.length === 0 ? (
+            {ocultaJornada && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-2)' }}>
+                {t('admin:programas.sesiones.formularios.jornada_solo_entrenamiento')}
+              </div>
+            )}
+            {ofrecidos.length === 0 ? (
               <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
                 {t('admin:programas.sesiones.formularios.empty')}
               </div>
             ) : (
-              opciones.map(f => (
+              ofrecidos.map(f => (
                 <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', padding: '4px 0' }}>
                   <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => toggleFormulario(f.id)} />
                   <span>{f.nombre}</span>

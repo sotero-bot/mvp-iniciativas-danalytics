@@ -11,7 +11,7 @@
  *   5. Upsertea el admin en Usuario con role=danalytics_admin.
  *   6. Upsertea las listas de destinatarios de notificaciones (RF-40).
  *
- * Se ejecuta en cada `vercel-build` después de `prisma db push`.
+ * NO corre en el deploy (reescribe el admin). Los índices sí: `scripts/asegurar-indices-bd.ts`.
  *
  * Uso:
  *   npx tsx scripts/seed-admin.ts
@@ -20,6 +20,7 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { agruparAreas, claveArea } from '../apps/api/src/modules/organization/application/areas';
+import { asegurarIndicesBd } from './lib/indices-bd';
 
 const prisma = new PrismaClient();
 
@@ -49,75 +50,6 @@ const ROLES: RoleSeed[] = [
   { slug: 'participante_legacy', nombre: 'Participante legacy', descripcion: 'Usuario preexistente de Decisión IA sin capacidad de login.' },
 ];
 
-async function ensureIndices() {
-  await prisma.$executeRawUnsafe(`
-    CREATE UNIQUE INDEX IF NOT EXISTS "usuario_email_sin_empresa"
-      ON "Usuario"("email")
-      WHERE "empresaId" IS NULL AND "email" IS NOT NULL;
-  `);
-  console.log('  Índice usuario_email_sin_empresa asegurado');
-
-  // Fase 2 — una respuesta por (plantilla, usuario) y por (plantilla, grupo).
-  await prisma.$executeRawUnsafe(`
-    CREATE UNIQUE INDEX IF NOT EXISTS "resp_form_usuario"
-      ON "RespuestaFormulario"("plantillaId", "usuarioRespondienteId")
-      WHERE "usuarioRespondienteId" IS NOT NULL;
-  `);
-  await prisma.$executeRawUnsafe(`
-    CREATE UNIQUE INDEX IF NOT EXISTS "resp_form_grupo"
-      ON "RespuestaFormulario"("plantillaId", "grupoRespondienteId")
-      WHERE "grupoRespondienteId" IS NOT NULL;
-  `);
-  console.log('  Índices resp_form_usuario / resp_form_grupo asegurados');
-
-  // Fase 2 — XOR: la respuesta es de un usuario O de un grupo, nunca ambos/ninguno.
-  await prisma.$executeRawUnsafe(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'respuesta_formulario_respondiente_xor'
-          AND conrelid = '"RespuestaFormulario"'::regclass
-      ) THEN
-        ALTER TABLE "RespuestaFormulario"
-          ADD CONSTRAINT respuesta_formulario_respondiente_xor
-          CHECK (
-            ("usuarioRespondienteId" IS NOT NULL AND "grupoRespondienteId" IS NULL)
-            OR ("usuarioRespondienteId" IS NULL AND "grupoRespondienteId" IS NOT NULL)
-          );
-      END IF;
-    END $$;
-  `);
-  console.log('  CHECK respuesta_formulario_respondiente_xor asegurado');
-
-  // Fase 3 — RF-32: la presentación final debe traer al menos un link o un archivo.
-  await prisma.$executeRawUnsafe(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'presentacion_final_url_o_archivo'
-          AND conrelid = '"PresentacionFinal"'::regclass
-      ) THEN
-        ALTER TABLE "PresentacionFinal"
-          ADD CONSTRAINT presentacion_final_url_o_archivo
-          CHECK (
-            "urlPresentacion" IS NOT NULL OR "archivoKey" IS NOT NULL
-          );
-      END IF;
-    END $$;
-  `);
-  console.log('  CHECK presentacion_final_url_o_archivo asegurado');
-
-  // HU-14 — `db push` no crea índices funcionales. Impide "Diseño" y "diseño" ACTIVAS a la vez
-  // en la misma empresa; se limita a las activas para que una inactiva no bloquee recrear el área.
-  await prisma.$executeRawUnsafe(`
-    CREATE UNIQUE INDEX IF NOT EXISTS "area_empresa_nombre_ci"
-      ON "AreaEmpresa"("empresaId", lower("nombre"))
-      WHERE "activo" = true;
-  `);
-  console.log('  Índice area_empresa_nombre_ci asegurado');
-}
 
 // Fase 4 — RF-44 / CLIENTE_ADMIN_UNICO (Plan 2 §4.4): a lo sumo un Usuario ACTIVO
 // con rol cliente_admin por empresa. El predicado necesita el rol, y la única tabla
@@ -304,7 +236,7 @@ async function upsertAdmin() {
 
 async function main() {
   console.log('🌱  Seed de roles y admin');
-  await ensureIndices();
+  await asegurarIndicesBd(prisma);
   await upsertRoles();
   await ensureIndiceClienteAdminUnico();
   await backfillLegacyUsers();

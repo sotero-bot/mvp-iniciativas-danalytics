@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '@prisma/client';
+import type { Prisma, TipoFormulario } from '@prisma/client';
 
 import { PrismaService } from '../../../prisma.service';
 import { AppError } from '../../../shared/errors/AppError';
 import { AsistenciaResumenService } from '../../asistencia/application/asistencia-resumen.service';
+import { TIPOS_INDIVIDUALES } from '../../formularios/application/tipos-formulario';
 import { derivarFasePrograma, type FaseResultado } from '../../programas/application/fase-programa';
 
 // HU-16: ficha por estudiante para facilitador y cliente.
@@ -65,9 +66,11 @@ export function shapeFichaParaCliente(ficha: FichaEstudiante): FichaEstudiante {
   return { ...ficha, reto: retoSinEntregable };
 }
 
-// Tipos individuales que aparecen en la ficha. `feedback` queda fuera (RN-06). La encuesta
-// de inicio (`diagnostico_inicial`) y el diagnóstico final son snapshots DEL PROGRAMA.
-const TIPOS_EXCLUIDOS = new Set(['feedback']);
+// Tipos individuales que aparecen en la ficha. `feedback` queda fuera (RN-06). Todos son
+// snapshots DEL PROGRAMA. HU-25 §A: incluye descubrimiento, quiz, reto_ia y satisfaccion
+// (solo su ESTADO; nunca datos ni scores).
+const TIPOS_EXCLUIDOS = new Set<TipoFormulario>(['feedback']);
+const TIPOS_FICHA = TIPOS_INDIVIDUALES.filter((t) => !TIPOS_EXCLUIDOS.has(t));
 
 @Injectable()
 export class FichaEstudianteService {
@@ -239,8 +242,7 @@ export class FichaEstudianteService {
     }));
   }
 
-  // Misma consulta de plantillas individuales que pendientes-estudiante (encuesta de inicio y
-  // diagnóstico final del programa), sin feedback. Con `usuarioId` trae solo el
+  // Misma consulta de plantillas individuales que pendientes-estudiante, sin feedback. Con `usuarioId` trae solo el
   // ESTADO de sus respuestas (nunca datos ni scores). Se re-filtra en código: defensa en
   // profundidad por si cambia el `where`.
   private async plantillasIndividuales(programaId: string, usuarioId?: string) {
@@ -248,7 +250,7 @@ export class FichaEstudianteService {
       where: {
         activa: true,
         programaId,
-        tipoFormulario: { in: ['diagnostico_inicial', 'diagnostico_final'] },
+        tipoFormulario: { in: [...TIPOS_FICHA] },
       },
       select: {
         id: true,

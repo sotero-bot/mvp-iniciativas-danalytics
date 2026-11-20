@@ -32,10 +32,17 @@ export class FacilitadorResultadosController {
   }
 
   // RF-36/RN-06: feedback agregado y anónimo — ninguna respuesta se vincula a un usuario.
+  // HU-25 §C: `?sesionId=` acota la jornada a una sesión (sin él, todas las sesiones).
   @Get('programas/:id/feedback/agregado')
-  async feedbackAgregado(@Param('id') programaId: string, @CurrentUser() actor: AuthUser) {
+  async feedbackAgregado(
+    @Param('id') programaId: string,
+    @CurrentUser() actor: AuthUser,
+    @Query('sesionId') sesionId?: string,
+  ) {
     await this.scope.assertProgramaAccessible(this.prisma, actor, programaId);
-    return this.resultados.feedbackAgregado(programaId);
+    return sesionId
+      ? this.resultados.feedbackAgregado(programaId, undefined, { sesionId })
+      : this.resultados.feedbackAgregado(programaId);
   }
 
   // HU-05: encuesta de ingreso del programa — agregado por pregunta + individuales con nombre.

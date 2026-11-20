@@ -52,7 +52,7 @@ export function EstudiantePendientesPage() {
     <div className="home-list">
       {items.map((p, i) => (
         <Link
-          key={`${p.tipo}-${p.plantillaId ?? p.programaId ?? i}`}
+          key={`${p.tipo}-${p.plantillaId ?? p.programaId ?? i}-${p.sesionId ?? ''}`}
           to={pendienteTo(p)}
           className="home-list-row"
         >

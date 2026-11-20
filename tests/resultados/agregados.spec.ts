@@ -182,3 +182,29 @@ describe('Controllers de resultados — scoping (§0.1, RN-09)', () => {
     expect(scope.assertProgramaAccessible).toHaveBeenCalledWith({}, FACILITADOR, 'prog1');
   });
 });
+
+describe('HU-25 §C — resultados de la jornada filtrables por sesión (siguen anónimos, RN-06)', () => {
+  it('ResultadosService.feedbackAgregado acota por sesionId si se pide', async () => {
+    const prisma = {
+      respuestaFormulario: { findMany: vi.fn().mockResolvedValue([]) },
+      campoFormulario: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const svc = new ResultadosService(prisma as any);
+    await svc.feedbackAgregado('p1', undefined, { sesionId: 's2' });
+    expect(prisma.respuestaFormulario.findMany.mock.calls[0][0].where).toEqual({
+      programaId: 'p1', estado: 'submitted', plantilla: { tipoFormulario: 'feedback' }, sesionId: 's2',
+    });
+    // Nunca se piden datos del respondiente.
+    expect(prisma.respuestaFormulario.findMany.mock.calls[0][0].select).toEqual({ datosRespuestaJson: true, plantillaId: true });
+  });
+
+  it('el facilitador pasa ?sesionId= al servicio; sin él, el agregado es de todas las sesiones', async () => {
+    const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined) };
+    const feedback = vi.fn().mockResolvedValue({ totalRespuestas: 1, campos: [] });
+    const controller = new FacilitadorResultadosController({} as any, scope as any, { feedbackAgregado: feedback } as any);
+    await controller.feedbackAgregado('prog1', FACILITADOR, 's2');
+    expect(feedback).toHaveBeenLastCalledWith('prog1', undefined, { sesionId: 's2' });
+    await controller.feedbackAgregado('prog1', FACILITADOR);
+    expect(feedback).toHaveBeenLastCalledWith('prog1');
+  });
+});

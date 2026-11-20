@@ -68,11 +68,12 @@ describe('ordenarPendientes', () => {
 });
 
 describe('esBloqueante', () => {
-  it('true solo para encuesta_inicio y matricula', () => {
-    expect(esBloqueante(mk('encuesta_inicio', 'x'))).toBe(true);
-    expect(esBloqueante(mk('matricula', 'x'))).toBe(true);
-    expect(esBloqueante(mk('entregable', 'x'))).toBe(false);
-    expect(esBloqueante(mk('formulario', 'x'))).toBe(false);
+  // HU-25 §D: el servidor es la autoridad (campo `bloqueante`); la web ya no lo deduce del tipo.
+  it('lee lo que dice el servidor, sea cual sea el tipo', () => {
+    expect(esBloqueante({ ...mk('encuesta_inicio', 'x'), bloqueante: true })).toBe(true);
+    expect(esBloqueante({ ...mk('formulario', 'x'), bloqueante: true })).toBe(true);
+    expect(esBloqueante({ ...mk('encuesta_inicio', 'x'), bloqueante: false })).toBe(false);
+    expect(esBloqueante(mk('matricula', 'x'))).toBe(false); // sin el campo → no bloqueante
   });
 });
 

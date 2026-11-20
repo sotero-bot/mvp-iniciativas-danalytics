@@ -93,5 +93,8 @@
   "AREA_EMPRESA_INVALIDA": "A área não pertence à empresa indicada.",
   "URL_INVALIDA": "O link não é válido. Deve começar com http:// ou https://.",
   "FOTO_FORMATO_INVALIDO": "A foto deve ser JPG, PNG ou WebP.",
-  "FOTO_DEMASIADO_GRANDE": "A foto ultrapassa 2 MB."
+  "FOTO_DEMASIADO_GRANDE": "A foto ultrapassa 2 MB.",
+  "SESION_REQUERIDA": "Este formulário é respondido por sessão: abra-o a partir de uma sessão que já tenha começado.",
+  "FORMULARIO_REQUERIDO_PENDIENTE": "Antes de continuar, você precisa preencher um formulário pendente.",
+  "JORNADA_SOLO_ENTRENAMIENTO": "A avaliação da jornada só pode ser vinculada a sessões de treinamento. Desvincule a jornada antes de mudar o tipo de sessão."
 }

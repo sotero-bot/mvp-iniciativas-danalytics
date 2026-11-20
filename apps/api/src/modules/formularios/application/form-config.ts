@@ -1,4 +1,4 @@
-import { TipoCampo } from '@prisma/client';
+import { TipoCampo, TipoFormulario } from '@prisma/client';
 
 import { AppError } from '../../../shared/errors/AppError';
 
@@ -14,6 +14,9 @@ export interface OpcionCampo {
   valor: string;
   etiqueta: string;
   score?: number;
+  // HU-25 §B: respuesta correcta de un quiz. Privada como el score: derivarConfigPublica
+  // (lista blanca) nunca la expone al respondiente.
+  correcta?: boolean;
 }
 
 export interface ConfigCampo {
@@ -37,9 +40,21 @@ function invalida(message: string): never {
 
 /**
  * Valida `configJson` según el `tipoCampo` (RF-24). Lanza CAMPO_CONFIG_INVALIDA.
+ * Con `tipoFormulario = 'quiz'` (HU-25 §B) exige además que el campo sea una pregunta
+ * `opcion_multiple` con al menos una opción correcta (exactamente una si no es múltiple).
  */
-export function validarConfigCampo(tipoCampo: TipoCampo, config: unknown): ConfigCampo {
-  if (config === null || config === undefined) return {};
+export function validarConfigCampo(
+  tipoCampo: TipoCampo,
+  config: unknown,
+  tipoFormulario?: TipoFormulario | null,
+): ConfigCampo {
+  if (tipoFormulario === 'quiz' && tipoCampo !== 'opcion_multiple') {
+    invalida('un quiz solo admite preguntas opcion_multiple');
+  }
+  if (config === null || config === undefined) {
+    if (tipoFormulario === 'quiz') invalida('una pregunta de quiz requiere "opciones"');
+    return {};
+  }
   if (typeof config !== 'object' || Array.isArray(config)) {
     invalida('configJson debe ser un objeto');
   }
@@ -56,6 +71,16 @@ export function validarConfigCampo(tipoCampo: TipoCampo, config: unknown): Confi
         }
         if (op.score !== undefined && typeof op.score !== 'number') {
           invalida('el "score" de una opción debe ser numérico');
+        }
+        if (op.correcta !== undefined && typeof op.correcta !== 'boolean') {
+          invalida('"correcta" de una opción debe ser booleano');
+        }
+      }
+      if (tipoFormulario === 'quiz') {
+        const correctas = c.opciones.filter(op => op.correcta === true).length;
+        if (correctas === 0) invalida('cada pregunta de quiz requiere al menos una opción correcta');
+        if (c.multiple !== true && correctas !== 1) {
+          invalida('una pregunta de quiz de selección única requiere exactamente una opción correcta');
         }
       }
       break;
@@ -87,7 +112,8 @@ export function validarConfigCampo(tipoCampo: TipoCampo, config: unknown): Confi
 }
 
 /**
- * RNF-04/RN-02: deriva la config pública por tipo — SIN `score` ni nada interno.
+ * RNF-04/RN-02: deriva la config pública por tipo — SIN `score`, `correcta` (HU-25) ni nada
+ * interno. Es lista blanca: un campo nuevo de configJson no llega al respondiente si no se añade aquí.
  * Es lo único del configJson que ve un respondiente.
  */
 export function derivarConfigPublica(tipoCampo: TipoCampo, config: unknown): Record<string, unknown> {

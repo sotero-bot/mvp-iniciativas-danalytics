@@ -296,6 +296,13 @@ export class GrupoRecursosController {
     if (!programa.bitacoraHabilitadaEn) throw new AppError('BITACORA_NO_HABILITADA');
   }
 
+  // HU-25 §D (decisión 5): bitácora y plantilla del proyecto exigen que EL ACTOR haya aprobado
+  // todos los quizzes del programa. Se evalúa por integrante, no por grupo: un compañero que ya
+  // los aprobó entra aunque este no. Si falta alguno → FORMULARIO_REQUERIDO_PENDIENTE.
+  private async assertQuizzesAprobados(programaId: string, actor: AuthUser): Promise<void> {
+    await this.scope.assertRequisitosCumplidos(this.prisma, actor, programaId, 'plantillas_grupo');
+  }
+
   // Snapshot grupal del programa (bitacora | plantilla_proyecto) — Fase 2 §2.2.
   private async getPlantillaGrupal(programaId: string, tipo: TipoFormulario) {
     const plantilla = await this.prisma.plantillaFormulario.findFirst({
@@ -314,6 +321,7 @@ export class GrupoRecursosController {
     // O-01: la habilitación de la bitácora gatea toda la sección (bitácora Y
     // plantilla del proyecto).
     this.assertBitacoraHabilitada(grupo.programa);
+    await this.assertQuizzesAprobados(grupo.programaId, actor);
     const plantilla = await this.getPlantillaGrupal(grupo.programaId, tipo);
 
     const campos = await this.prisma.campoFormulario.findMany({
@@ -408,6 +416,7 @@ export class GrupoRecursosController {
     // O-01: la habilitación de la bitácora gatea toda la sección (bitácora Y
     // plantilla del proyecto).
     this.assertBitacoraHabilitada(grupo.programa);
+    await this.assertQuizzesAprobados(grupo.programaId, actor);
     await this.assertGrupoAbierto(grupoId, grupo);
     const plantilla = await this.getPlantillaGrupal(grupo.programaId, tipo);
     const datos = (body?.datos ?? {}) as Prisma.InputJsonValue;

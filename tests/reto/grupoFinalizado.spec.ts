@@ -48,7 +48,7 @@ function build(finalizadoEn: Date | null, entregada = false) {
       upsert: vi.fn(),
     },
   };
-  const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), programaScope: vi.fn().mockReturnValue({}) };
+  const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null), programaScope: vi.fn().mockReturnValue({}) };
   const s3 = {
     isConfigured: true,
     generateKey: vi.fn((p: string, f: string) => `${p}/1-${f}`),

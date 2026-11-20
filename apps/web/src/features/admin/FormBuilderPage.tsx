@@ -6,16 +6,13 @@ import { ConfirmModal } from '../../components/ConfirmModal';
 import { toast } from '../../components/toast-store';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { VideoGuiaEditor } from './VideoGuiaEditor';
+// HU-25 §A: catálogo compartido (incluye descubrimiento, quiz, reto_ia y satisfaccion).
+import { TIPOS_FORMULARIO } from './tiposFormulario';
+// HU-25 §B: preguntas de quiz con respuesta correcta.
+import { QuizOpcionesEditor } from './QuizOpcionesEditor';
+import { errorConfigQuiz, parseConfigQuiz, serializarConfigQuiz } from './quizOpciones';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
-
-const TIPOS_FORMULARIO = [
-  'diagnostico_inicial',
-  'diagnostico_final',
-  'feedback',
-  'bitacora',
-  'plantilla_proyecto',
-] as const;
 
 const TIPOS_CAMPO = [
   'texto_corto',
@@ -71,6 +68,14 @@ const EMPTY_CAMPO: CampoForm = {
   configText: '{}',
 };
 
+// En un quiz solo hay preguntas de opción múltiple, obligatorias, sin dimensión ni score.
+const EMPTY_CAMPO_QUIZ: CampoForm = {
+  ...EMPTY_CAMPO,
+  tipoCampo: 'opcion_multiple',
+  esObligatorio: true,
+  configText: serializarConfigQuiz({ opciones: [], multiple: false, resto: {} }),
+};
+
 // RF-22/23/24/25/26: form builder de plantillas globales (IA en Acción).
 export function FormBuilderPage() {
   const { t } = useTranslation(['formularios', 'common', 'admin']);
@@ -84,6 +89,7 @@ export function FormBuilderPage() {
   const [campoAEliminar, setCampoAEliminar] = useState<Campo | null>(null);
   const [saving, setSaving] = useState(false);
   const [historialAbierto, setHistorialAbierto] = useState<Record<string, boolean>>({});
+  const [quizErrorVisible, setQuizErrorVisible] = useState(false);
 
   const loadPlantillas = useCallback(async () => {
     setLoading(true);
@@ -117,6 +123,12 @@ export function FormBuilderPage() {
   };
 
   const inmutable = (selected?._count.respuestas ?? 0) > 0;
+  const esQuiz = selected?.tipoFormulario === 'quiz';
+
+  const abrirCampoForm = (form: CampoForm) => {
+    setQuizErrorVisible(false);
+    setCampoForm(form);
+  };
 
   const crearPlantilla = async () => {
     setSaving(true);
@@ -168,6 +180,10 @@ export function FormBuilderPage() {
 
   const guardarCampo = async () => {
     if (!selected || !campoForm) return;
+    if (esQuiz && errorConfigQuiz(parseConfigQuiz(campoForm.configText))) {
+      setQuizErrorVisible(true);
+      return;
+    }
     let config: unknown;
     try {
       config = campoForm.configText.trim() ? JSON.parse(campoForm.configText) : {};
@@ -179,7 +195,7 @@ export function FormBuilderPage() {
       tipoCampo: campoForm.tipoCampo,
       etiqueta: campoForm.etiqueta,
       descripcion: campoForm.descripcion || null,
-      dimension: campoForm.dimension || null,
+      dimension: esQuiz ? null : campoForm.dimension || null,
       esObligatorio: campoForm.esObligatorio,
       campoPadreId: campoForm.campoPadreId || null,
       configJson: config,
@@ -416,7 +432,7 @@ export function FormBuilderPage() {
                 variant="primary"
                 size="sm"
                 style={{ marginLeft: 'auto' }}
-                onClick={() => setCampoForm({ ...EMPTY_CAMPO })}
+                onClick={() => abrirCampoForm({ ...(esQuiz ? EMPTY_CAMPO_QUIZ : EMPTY_CAMPO) })}
               >
                 + {t('formularios:builder.campos.new')}
               </Button>
@@ -469,7 +485,7 @@ export function FormBuilderPage() {
                       variant="secondary"
                       size="sm"
                       onClick={() =>
-                        setCampoForm({
+                        abrirCampoForm({
                           id: c.id,
                           tipoCampo: c.tipoCampo,
                           etiqueta: c.etiqueta,
@@ -500,7 +516,7 @@ export function FormBuilderPage() {
                   value={campoForm.tipoCampo}
                   onChange={e => setCampoForm({ ...campoForm, tipoCampo: e.target.value })}
                 >
-                  {TIPOS_CAMPO.map(tc => (
+                  {(esQuiz ? (['opcion_multiple'] as const) : TIPOS_CAMPO).map(tc => (
                     <option key={tc} value={tc}>{t(`formularios:tipos_campo.${tc}`)}</option>
                   ))}
                 </select>
@@ -519,15 +535,17 @@ export function FormBuilderPage() {
                   onChange={e => setCampoForm({ ...campoForm, descripcion: e.target.value })}
                 />
               </Field>
-              <Field label={t('formularios:builder.campos.dimension')}>
-                <input
-                  className="input"
-                  value={campoForm.dimension}
-                  onChange={e => setCampoForm({ ...campoForm, dimension: e.target.value })}
-                  placeholder={t('formularios:builder.campos.dimension_hint')}
-                />
-              </Field>
-              {grupos.length > 0 && (
+              {!esQuiz && (
+                <Field label={t('formularios:builder.campos.dimension')}>
+                  <input
+                    className="input"
+                    value={campoForm.dimension}
+                    onChange={e => setCampoForm({ ...campoForm, dimension: e.target.value })}
+                    placeholder={t('formularios:builder.campos.dimension_hint')}
+                  />
+                </Field>
+              )}
+              {!esQuiz && grupos.length > 0 && (
                 <Field label={t('formularios:builder.campos.padre')}>
                   <select
                     className="input"
@@ -549,15 +567,24 @@ export function FormBuilderPage() {
                 />
                 {t('formularios:builder.campos.obligatorio')}
               </label>
-              <Field label={t('formularios:builder.campos.config')} hint={configHint}>
-                <textarea
-                  className="textarea"
-                  value={campoForm.configText}
-                  onChange={e => setCampoForm({ ...campoForm, configText: e.target.value })}
-                  rows={5}
-                  style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}
+              {esQuiz ? (
+                <QuizOpcionesEditor
+                  campoKey={campoForm.id ?? 'nuevo'}
+                  configText={campoForm.configText}
+                  onChange={configText => setCampoForm({ ...campoForm, configText })}
+                  mostrarError={quizErrorVisible}
                 />
-              </Field>
+              ) : (
+                <Field label={t('formularios:builder.campos.config')} hint={configHint}>
+                  <textarea
+                    className="textarea"
+                    value={campoForm.configText}
+                    onChange={e => setCampoForm({ ...campoForm, configText: e.target.value })}
+                    rows={5}
+                    style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}
+                  />
+                </Field>
+              )}
               <div className="form-footer">
                 <Button variant="secondary" onClick={() => setCampoForm(null)}>
                   {t('formularios:builder.campos.cancel')}

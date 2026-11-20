@@ -3,9 +3,11 @@ import type { TipoNotificacion } from '@prisma/client';
 
 import { PrismaService } from '../../../prisma.service';
 import { EmailService } from '../../email/email.service';
+import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../../formularios/application/tipos-formulario';
 import { ENTREGA_SELECT } from '../../grupos/application/entrega-grupo';
 import { leerCadencias } from './recordatorios.config';
 import {
+  type FormularioDatos,
   candidatosAvisoRetoIniciado,
   candidatosAvisoRetoProximo,
   candidatosEntregaReto,
@@ -33,7 +35,6 @@ export const TIPOS_RECORDATORIO: TipoNotificacion[] = [
   'aviso_facilitador_reto_iniciado',
 ];
 
-const TIPOS_FORMULARIO_INDIVIDUAL = ['diagnostico_inicial', 'diagnostico_final', 'feedback'] as const;
 const USUARIO_SELECT = { id: true, nombre: true, email: true, idioma: true, activo: true } as const;
 
 /**
@@ -45,6 +46,9 @@ const USUARIO_SELECT = { id: true, nombre: true, email: true, idioma: true, acti
  * 3 consultas por estudiante). Replica su criterio de formularios pendientes en lote
  * (plantillas activas individuales + respuesta `submitted`); la regla de estado de programa
  * (encuesta de ingreso en borrador/activo, el resto solo activo) vive en `recordatorios.reglas.ts`.
+ * HU-25 §C: la jornada (tipo recurrente) se responde por sesión, así que aporta una fila por
+ * cada sesión ligada YA iniciada sin respuesta enviada CON ese `sesionId` (misma regla que
+ * `PendientesEstudianteService.listar`); el correo enlaza con `?sesionId=`.
  */
 @Injectable()
 export class RecordatoriosService {
@@ -91,8 +95,14 @@ export class RecordatoriosService {
 
     const [plantillas, envios] = await Promise.all([
       this.prisma.plantillaFormulario.findMany({
-        where: { programaId: { in: programaIds }, activa: true, tipoFormulario: { in: [...TIPOS_FORMULARIO_INDIVIDUAL] } },
-        select: { id: true, nombre: true, programaId: true, tipoFormulario: true },
+        where: { programaId: { in: programaIds }, activa: true, tipoFormulario: { in: [...TIPOS_INDIVIDUALES] } },
+        select: {
+          id: true,
+          nombre: true,
+          programaId: true,
+          tipoFormulario: true,
+          sesiones: { select: { sesion: { select: { id: true, numeroSesion: true, fechaProgramada: true } } } },
+        },
       }),
       this.prisma.notificacionEmail.findMany({
         // Los `fallida` no cuentan para el dedupe (se reintentan en la siguiente ejecución).
@@ -107,11 +117,32 @@ export class RecordatoriosService {
             usuarioRespondienteId: { in: usuarioIds },
             estado: 'submitted',
           },
-          select: { plantillaId: true, usuarioRespondienteId: true },
+          select: { plantillaId: true, usuarioRespondienteId: true, sesionId: true },
         })
       : [];
 
+    // Clave plantilla:usuario (una respuesta) y plantilla:usuario:sesion (jornada, HU-25 §C).
     const enviadas = new Set(respuestas.map((r) => `${r.plantillaId}:${r.usuarioRespondienteId}`));
+    const enviadasPorSesion = new Set(
+      respuestas.filter((r) => r.sesionId).map((r) => `${r.plantillaId}:${r.usuarioRespondienteId}:${r.sesionId}`),
+    );
+    const formulariosDe = (usuarioId: string, pls: typeof plantillas): FormularioDatos[] =>
+      pls.flatMap((pl): FormularioDatos[] => {
+        const base = { plantillaId: pl.id, nombre: pl.nombre, tipoFormulario: pl.tipoFormulario };
+        if (!esRecurrentePorSesion(pl.tipoFormulario)) {
+          return [{ ...base, respondido: enviadas.has(`${pl.id}:${usuarioId}`) }];
+        }
+        return (pl.sesiones ?? [])
+          .map((v) => v.sesion)
+          .filter((s) => s.fechaProgramada.getTime() <= now.getTime())
+          .sort((a, b) => a.numeroSesion - b.numeroSesion)
+          .map((s) => ({
+            ...base,
+            sesionId: s.id,
+            sesionNumero: s.numeroSesion,
+            respondido: enviadasPorSesion.has(`${pl.id}:${usuarioId}:${s.id}`),
+          }));
+      });
     const plantillasPorPrograma = new Map<string, typeof plantillas>();
     for (const pl of plantillas) {
       if (!pl.programaId) continue;
@@ -131,12 +162,7 @@ export class RecordatoriosService {
         usuario: x.usuario,
         activo: x.activo,
         confirmadoEn: x.confirmadoEn,
-        formularios: (plantillasPorPrograma.get(p.id) ?? []).map((pl) => ({
-          plantillaId: pl.id,
-          nombre: pl.nombre,
-          tipoFormulario: pl.tipoFormulario,
-          respondido: enviadas.has(`${pl.id}:${x.usuario.id}`),
-        })),
+        formularios: formulariosDe(x.usuario.id, plantillasPorPrograma.get(p.id) ?? []),
       })),
       grupos: p.grupos.map((g) => ({
         id: g.id,

@@ -21,7 +21,7 @@ function buildController(estadoActual: string) {
   const snapshotsMock = {
     snapshotPrograma: vi.fn().mockResolvedValue(0),
     snapshotDesdeSeleccion: vi.fn().mockResolvedValue(0),
-    asegurarDiagnosticoInicial: vi.fn().mockResolvedValue(false),
+    asegurarPlantillasObligatorias: vi.fn().mockResolvedValue([]),
   };
   const controller = new AdminProgramasController(
     prismaMock as any,
@@ -38,8 +38,8 @@ describe('AdminProgramasController.updatePrograma — transición de estado (RF-
     const result = await controller.updatePrograma('p1', { estado: 'activo' as any });
     expect((result as any).estado).toBe('activo');
     expect(snapshotsMock.snapshotPrograma).toHaveBeenCalledWith('p1');
-    // La encuesta de inicio es obligatoria en todo programa activo.
-    expect(snapshotsMock.asegurarDiagnosticoInicial).toHaveBeenCalledWith('p1');
+    // Las plantillas obligatorias (HU-25 §A) se aseguran en todo programa activo.
+    expect(snapshotsMock.asegurarPlantillasObligatorias).toHaveBeenCalledWith('p1');
   });
 
   it('activo → finalizado es válida y NO dispara snapshot', async () => {

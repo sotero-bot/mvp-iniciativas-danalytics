@@ -168,7 +168,8 @@ describe('GET formularios/:plantillaId entrega videoUrl al estudiante (HU-09)', 
         findUnique: vi.fn().mockResolvedValue({
           id: 'pl1',
           programaId: 'prog1',
-          tipoFormulario: 'feedback',
+          // Quiz (HU-25): el formulario con video; no es recurrente, así que no exige sesionId.
+          tipoFormulario: 'quiz',
           nombre: 'F',
           descripcion: null,
           activa: true,
@@ -179,7 +180,7 @@ describe('GET formularios/:plantillaId entrega videoUrl al estudiante (HU-09)', 
       respuestaFormulario: { findFirst: vi.fn().mockResolvedValue(null) },
       programa: { findUnique: vi.fn().mockResolvedValue(null) },
     };
-    const scope: any = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), programaScope: vi.fn() };
+    const scope: any = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null), programaScope: vi.fn() };
     const translations: any = { applyOverlay: vi.fn().mockResolvedValue({}) };
     return new EstudianteFormulariosController(prisma, scope, translations);
   }

@@ -4,19 +4,27 @@ import { PrismaService } from '../../../prisma.service';
 import { ActorScopeService } from '../../auth/scoping/actor-scope.service';
 import type { AuthUser } from '../../auth/guards';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../../formularios/application/encuesta-inicio';
+import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../../formularios/application/tipos-formulario';
+import { TIPOS_BLOQUEANTES, bloqueosPrograma, type BloqueoRecurso } from '../../../shared/catalogos/flujo-formularios';
 
 // Pendientes ITEMIZADOS y atribuidos a su programa (la encuesta de inicio también es
 // por programa) para que el frontend enlace a la acción real de cada uno, no a un listado
 // genérico. `tipo` gobierna el destino; `plantillaId`/`programaId` lo parametrizan.
 // HU-13: `sesiones` son las sesiones del programa a las que está ligado el formulario (N:M);
 // vacío si no pertenece a ninguna.
+// HU-25 §C: la jornada (tipo recurrente) genera un pendiente POR SESIÓN; `sesionId` es esa sesión
+// (el formulario se abre con `?sesionId=`) y `sesiones` contiene solo esa. null en el resto.
 export type Pendiente = {
   tipo: 'encuesta_inicio' | 'matricula' | 'entregable' | 'formulario';
   plantillaId: string | null;
+  sesionId: string | null;
   programaId: string | null;
   programaNombre: string | null;
   nombre: string | null;
   sesiones: { numeroSesion: number; titulo: string; fechaProgramada: Date }[];
+  // HU-25 §D: el servidor dice si completar este pendiente desbloquea algo (encuesta de ingreso,
+  // matrícula, descubrimiento, jornada, quizzes). La web ya no lo deduce del tipo.
+  bloqueante: boolean;
 };
 
 export interface PendientesAgrupados {
@@ -29,6 +37,8 @@ export interface PendientesAgrupados {
     items: Pendiente[];
   }[];
   generales: Pendiente[];
+  // HU-25 §D: recursos del programa bloqueados para el estudiante y lo que falta en cada uno.
+  bloqueos: BloqueoRecurso[];
 }
 
 const enviado = (rs: { estado: string }[]) => rs.some((r) => r.estado === 'submitted');
@@ -61,7 +71,7 @@ export class PendientesEstudianteService {
       this.prisma.plantillaFormulario.findMany({
         where: {
           activa: true,
-          tipoFormulario: { in: ['diagnostico_inicial', 'diagnostico_final', 'feedback'] },
+          tipoFormulario: { in: [...TIPOS_INDIVIDUALES] }, // HU-25 §A: incluye descubrimiento, quiz, reto_ia, satisfaccion
           OR: [
             { programa: { is: { AND: [{ estado: 'activo' }, this.scope.programaScope(actor)] } } },
             // La encuesta de inicio, en todo programa que el estudiante ve (también borrador).
@@ -78,9 +88,11 @@ export class PendientesEstudianteService {
           nombre: true,
           programaId: true,
           tipoFormulario: true,
-          sesiones: { select: { sesion: { select: { numeroSesion: true, titulo: true, fechaProgramada: true } } } },
+          sesiones: {
+            select: { sesion: { select: { id: true, numeroSesion: true, titulo: true, fechaProgramada: true } } },
+          },
           programa: { select: { id: true, nombre: true } },
-          respuestas: { where: { usuarioRespondienteId: actor.sub }, select: { estado: true } },
+          respuestas: { where: { usuarioRespondienteId: actor.sub }, select: { estado: true, sesionId: true } },
         },
       }),
       this.prisma.participantePrograma.findMany({
@@ -98,10 +110,12 @@ export class PendientesEstudianteService {
       pendientes.push({
         tipo: 'encuesta_inicio',
         plantillaId: encuesta.id,
+        sesionId: null,
         programaId: encuesta.programaId,
         programaNombre: encuesta.programa?.nombre ?? null,
         nombre: encuesta.nombre,
         sesiones: [],
+        bloqueante: true,
       });
     }
 
@@ -110,10 +124,12 @@ export class PendientesEstudianteService {
       pendientes.push({
         tipo: 'matricula',
         plantillaId: null,
+        sesionId: null,
         programaId: m.programa.id,
         programaNombre: m.programa.nombre,
         nombre: null,
         sesiones: [],
+        bloqueante: true, // sin confirmar, el programa queda fuera de scope (lo hace cumplir el servidor)
       });
     }
 
@@ -125,27 +141,44 @@ export class PendientesEstudianteService {
         pendientes.push({
           tipo: 'entregable',
           plantillaId: null,
+          sesionId: null,
           programaId: p.id,
           programaNombre: p.nombre,
           nombre: null,
           sesiones: [],
+          bloqueante: false,
         });
       }
     }
 
-    // 4) Formularios del programa pendientes (feedback / diagnóstico final). Deep-link
+    // 4) Formularios individuales del programa pendientes (descubrimiento, jornada, quizzes, reto
+    // IA, encuesta de salida, satisfacción). Deep-link
     // al formulario, con `?from` a la vista del programa correspondiente. El diagnóstico
     // inicial ya salió arriba como `encuesta_inicio`.
+    // HU-25 §C: la jornada (recurrente) aporta un pendiente por cada sesión ligada YA iniciada sin
+    // respuesta enviada CON ese sesionId; las sesiones futuras aún no se pueden responder.
+    const ahora = Date.now();
+    const sinId = ({ numeroSesion, titulo, fechaProgramada }: { numeroSesion: number; titulo: string; fechaProgramada: Date }) =>
+      ({ numeroSesion, titulo, fechaProgramada });
     for (const pl of plantillas) {
-      if (pl.tipoFormulario !== 'diagnostico_inicial' && !enviado(pl.respuestas)) {
-        pendientes.push({
-          tipo: 'formulario',
-          plantillaId: pl.id,
-          programaId: pl.programaId,
-          programaNombre: pl.programa?.nombre ?? null,
-          nombre: pl.nombre,
-          sesiones: pl.sesiones.map((v) => v.sesion).sort((a, b) => a.numeroSesion - b.numeroSesion),
-        });
+      if (pl.tipoFormulario === 'diagnostico_inicial') continue;
+      const base = {
+        tipo: 'formulario' as const,
+        plantillaId: pl.id,
+        programaId: pl.programaId,
+        programaNombre: pl.programa?.nombre ?? null,
+        nombre: pl.nombre,
+        bloqueante: TIPOS_BLOQUEANTES.has(pl.tipoFormulario),
+      };
+      const sesiones = pl.sesiones.map((v) => v.sesion).sort((a, b) => a.numeroSesion - b.numeroSesion);
+      if (esRecurrentePorSesion(pl.tipoFormulario)) {
+        for (const ses of sesiones) {
+          if (ses.fechaProgramada.getTime() > ahora) continue;
+          if (enviado(pl.respuestas.filter((r) => r.sesionId === ses.id))) continue;
+          pendientes.push({ ...base, sesionId: ses.id, sesiones: [sinId(ses)] });
+        }
+      } else if (!enviado(pl.respuestas)) {
+        pendientes.push({ ...base, sesionId: null, sesiones: sesiones.map(sinId) });
       }
     }
 
@@ -165,7 +198,9 @@ export class PendientesEstudianteService {
     const generales: Pendiente[] = [];
     const now = Date.now();
     for (const p of delPrograma) {
-      // N:M: un formulario ligado a varias sesiones aparece en cada una (y cuenta una vez en total).
+      // N:M: un formulario de una sola respuesta ligado a varias sesiones aparece en cada una y
+      // cuenta una vez en total. La jornada (HU-25 §C) ya llega como un pendiente por sesión, con
+      // una sola sesión cada uno: cae en la suya y cada sesión cuenta aparte.
       if (p.tipo === 'formulario' && p.sesiones.length > 0) {
         for (const ses of p.sesiones) {
           let grupo = sesiones.get(ses.numeroSesion);
@@ -187,6 +222,8 @@ export class PendientesEstudianteService {
     }
 
     const porSesion = [...sesiones.values()].sort((a, b) => a.numeroSesion - b.numeroSesion);
-    return { total: delPrograma.length, porSesion, generales };
+    const flujo = await this.scope.cargarFlujo(this.prisma, actor, programaId);
+    const bloqueos = flujo ? bloqueosPrograma(flujo, now) : [];
+    return { total: delPrograma.length, porSesion, generales, bloqueos };
   }
 }

@@ -2,8 +2,12 @@
   "seccion_general": "Información general",
   "tipos": {
     "diagnostico_inicial": "Diagnóstico inicial",
-    "diagnostico_final": "Diagnóstico final",
+    "descubrimiento": "Descubrimiento de IA",
     "feedback": "Feedback",
+    "quiz": "Quiz",
+    "reto_ia": "Reto IA",
+    "diagnostico_final": "Diagnóstico final",
+    "satisfaccion": "Encuesta de satisfacción",
     "bitacora": "Bitácora",
     "plantilla_proyecto": "Plantilla del proyecto"
   },
@@ -83,7 +87,22 @@
     "video_vista_previa": "Vista previa",
     "video_guardar": "Guardar video",
     "video_quitar_hint": "Déjalo vacío para quitar el video.",
-    "video_editable_hint": "El video se puede cambiar aunque el formulario ya tenga respuestas."
+    "video_editable_hint": "El video se puede cambiar aunque el formulario ya tenga respuestas.",
+    "respuesta_correcta": "Respuesta correcta",
+    "quiz": {
+      "opciones": "Opciones de respuesta",
+      "hint": "Marca la respuesta correcta de cada pregunta. Para aprobar el quiz, el estudiante debe acertar todas las preguntas.",
+      "opcion_etiqueta": "Texto de la opción {{n}}",
+      "agregar_opcion": "Añadir opción",
+      "quitar_opcion": "Quitar opción",
+      "multiple": "Se pueden elegir varias respuestas (hay que marcar exactamente todas las correctas)",
+      "error": {
+        "sin_opciones": "Añade al menos una opción.",
+        "opcion_vacia": "Todas las opciones necesitan un texto.",
+        "sin_correcta": "Marca la respuesta correcta.",
+        "varias_correctas": "Con selección única solo puede haber una respuesta correcta."
+      }
+    }
   },
   "estudiante": {
     "title": "Mis formularios",
@@ -239,5 +258,18 @@
     "titulo": "Video guía",
     "antes_de_responder": "Antes de responder, mira este video.",
     "ver": "Ver video"
+  },
+  "quiz": {
+    "resultado": "Acertaste {{correctas}} de {{total}}; revisa las preguntas marcadas y vuelve a intentarlo.",
+    "reintentar": "Volver a intentarlo",
+    "aprobado": "¡Aprobaste el quiz! Acertaste todas las preguntas.",
+    "pregunta_incorrecta": "Respuesta incorrecta. Revísala antes de volver a intentarlo."
+  },
+  "bloqueo": {
+    "requiere_formulario": "Para abrir este formulario primero debes completar otro formulario del programa.",
+    "ir_al_formulario": "Ir al formulario pendiente"
+  },
+  "sesion": {
+    "no_iniciada": "Este formulario se habilita cuando empiece la sesión ({{fecha}})."
   }
 }

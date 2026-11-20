@@ -29,6 +29,12 @@ describe('pendienteTo', () => {
     );
   });
 
+  it('HU-25 §C: jornada de una sesión → formulario con ?sesionId= de esa sesión', () => {
+    expect(pendienteTo({ ...base, sesionId: 's2' })).toBe(
+      '/estudiante/formularios/pl1?sesionId=s2&from=%2Festudiante%2Fprogramas%2Fp1%2Fsesiones',
+    );
+  });
+
   it('entregable → sesiones del programa', () => {
     expect(pendienteTo({ ...base, tipo: 'entregable', plantillaId: null })).toBe('/estudiante/programas/p1/sesiones');
   });

@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TipoFormulario } from '@prisma/client';
 
 import { PrismaService } from '../../../prisma.service';
 import { AppError } from '../../../shared/errors/AppError';
-import { asegurarDiagnosticoInicial, copiarPlantilla, PlantillaConCampos } from './copiar-plantilla';
+import {
+  asegurarPlantillasObligatorias,
+  copiarPlantilla,
+  elegirGlobalesACopiar,
+  ORDEN_VIGENTE,
+  PlantillaConCampos,
+  raicesSiHaceFalta,
+} from './copiar-plantilla';
 
 type Tx = Prisma.TransactionClient;
 
@@ -84,31 +91,24 @@ export class SnapshotFormulariosService {
    * snapshots existentes: preserva el versionado inmutable (RF-48) — la versión que
    * quedó congelada al activar el programa se mantiene aunque el global se versione
    * después. Seguro con respuestas ya registradas (no borra nada).
+   * HU-25 §A: `quiz` no sigue la regla "un formulario por tipo": se copia cada global
+   * activa de quiz cuyo linaje de versiones el programa aún no tenga. Entre varias globales
+   * activas de un tipo único gana la vigente (mayor versión; a igual versión, la más reciente).
    */
   async sincronizarPlantillasFaltantes(programaId: string, creadoPorId?: string | null): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const existentes = await tx.plantillaFormulario.findMany({
         where: { programaId },
-        select: { tipoFormulario: true },
+        select: { tipoFormulario: true, snapshotDeId: true },
       });
-      const tiposExistentes = new Set(existentes.map(e => e.tipoFormulario));
-
       const globales = await tx.plantillaFormulario.findMany({
         where: { programaId: null, activa: true },
         include: { campos: { orderBy: { orden: 'asc' } } },
+        orderBy: ORDEN_VIGENTE,
       });
-
-      let creados = 0;
-      const tiposCreados = new Set<Prisma.PlantillaFormularioCreateManyInput['tipoFormulario']>();
-      for (const global of globales) {
-        // Solo tipos faltantes; y un solo global por tipo por corrida (por si hubiera
-        // más de un global activo del mismo tipo).
-        if (tiposExistentes.has(global.tipoFormulario) || tiposCreados.has(global.tipoFormulario)) continue;
-        tiposCreados.add(global.tipoFormulario);
-        await this.copiarPlantilla(tx, global, programaId, creadoPorId ?? null);
-        creados++;
-      }
-      return creados;
+      const elegidas = elegirGlobalesACopiar(globales, existentes, await raicesSiHaceFalta(tx, globales));
+      for (const global of elegidas) await this.copiarPlantilla(tx, global, programaId, creadoPorId ?? null);
+      return elegidas.length;
     });
   }
 
@@ -116,6 +116,7 @@ export class SnapshotFormulariosService {
    * RF-46: crea el snapshot a partir de una SELECCIÓN explícita de plantillas globales
    * (una por tipo, elegidas al crear el programa). Congela exactamente esas versiones.
    * Ignora ids que no sean globales y evita duplicar un tipo ya presente en el programa.
+   * HU-25 §A: `quiz` admite varios (uno por linaje de versiones).
    */
   async snapshotDesdeSeleccion(
     programaId: string,
@@ -131,19 +132,11 @@ export class SnapshotFormulariosService {
       });
       const existentes = await tx.plantillaFormulario.findMany({
         where: { programaId },
-        select: { tipoFormulario: true },
+        select: { tipoFormulario: true, snapshotDeId: true },
       });
-      const tipos = new Set(existentes.map(e => e.tipoFormulario));
-
-      let creados = 0;
-      for (const global of globales) {
-        // Una plantilla por tipo: no duplicar un tipo ya presente o ya creado ahora.
-        if (tipos.has(global.tipoFormulario)) continue;
-        tipos.add(global.tipoFormulario);
-        await this.copiarPlantilla(tx, global, programaId, creadoPorId ?? null);
-        creados++;
-      }
-      return creados;
+      const elegidas = elegirGlobalesACopiar(globales, existentes, await raicesSiHaceFalta(tx, globales));
+      for (const global of elegidas) await this.copiarPlantilla(tx, global, programaId, creadoPorId ?? null);
+      return elegidas.length;
     });
   }
 
@@ -169,34 +162,33 @@ export class SnapshotFormulariosService {
   }
 
   /**
-   * La encuesta de inicio es obligatoria en todo programa: si el programa aún no tiene
-   * snapshot `diagnostico_inicial`, copia el global activo de ese tipo. Idempotente; no
-   * toca un snapshot existente (RF-48). Devuelve true si creó uno.
+   * HU-25 §A: asegura las plantillas obligatorias del programa (una copia por tipo de
+   * diagnostico_inicial, descubrimiento, satisfaccion y diagnostico_final; todos los quizzes
+   * globales activos). Idempotente; no toca copias existentes (RF-48). Devuelve el tipo de
+   * cada copia creada.
    */
-  async asegurarDiagnosticoInicial(programaId: string, creadoPorId?: string | null): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => asegurarDiagnosticoInicial(tx, programaId, creadoPorId ?? null));
+  async asegurarPlantillasObligatorias(programaId: string, creadoPorId?: string | null): Promise<TipoFormulario[]> {
+    return this.prisma.$transaction(async (tx) => asegurarPlantillasObligatorias(tx, programaId, creadoPorId ?? null));
   }
 
+  /**
+   * Copia las globales activas al programa: una por tipo único (la vigente) y una por linaje
+   * de quiz. Idempotente: no duplica un global ya copiado ni un tipo ya presente.
+   */
   private async copiarGlobales(tx: Tx, programaId: string, creadoPorId: string | null): Promise<number> {
     const globales = await tx.plantillaFormulario.findMany({
       where: { programaId: null, activa: true },
       include: { campos: { orderBy: { orden: 'asc' } } },
+      orderBy: ORDEN_VIGENTE,
     });
 
-    // Idempotencia: no duplicar snapshots ya tomados de un mismo global.
     const existentes = await tx.plantillaFormulario.findMany({
-      where: { programaId, snapshotDeId: { in: globales.map(g => g.id) } },
-      select: { snapshotDeId: true },
+      where: { programaId },
+      select: { tipoFormulario: true, snapshotDeId: true },
     });
-    const yaCopiados = new Set(existentes.map(e => e.snapshotDeId));
-
-    let creados = 0;
-    for (const global of globales) {
-      if (yaCopiados.has(global.id)) continue;
-      await this.copiarPlantilla(tx, global, programaId, creadoPorId);
-      creados++;
-    }
-    return creados;
+    const elegidas = elegirGlobalesACopiar(globales, existentes, await raicesSiHaceFalta(tx, globales));
+    for (const global of elegidas) await this.copiarPlantilla(tx, global, programaId, creadoPorId);
+    return elegidas.length;
   }
 
   /** Copia un global (plantilla + campos con jerarquía campoPadreId) al programa. */

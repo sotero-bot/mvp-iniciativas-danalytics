@@ -2,8 +2,12 @@
   "seccion_general": "Informações gerais",
   "tipos": {
     "diagnostico_inicial": "Diagnóstico inicial",
-    "diagnostico_final": "Diagnóstico final",
+    "descubrimiento": "Descoberta de IA",
     "feedback": "Feedback",
+    "quiz": "Quiz",
+    "reto_ia": "Desafio de IA",
+    "diagnostico_final": "Diagnóstico final",
+    "satisfaccion": "Pesquisa de satisfação",
     "bitacora": "Diário de bordo",
     "plantilla_proyecto": "Modelo do projeto"
   },
@@ -83,7 +87,22 @@
     "video_vista_previa": "Pré-visualização",
     "video_guardar": "Salvar vídeo",
     "video_quitar_hint": "Deixe em branco para remover o vídeo.",
-    "video_editable_hint": "O vídeo pode ser alterado mesmo que o formulário já tenha respostas."
+    "video_editable_hint": "O vídeo pode ser alterado mesmo que o formulário já tenha respostas.",
+    "respuesta_correcta": "Resposta correta",
+    "quiz": {
+      "opciones": "Opções de resposta",
+      "hint": "Marque a resposta correta de cada pergunta. Para ser aprovado no quiz, o estudante precisa acertar todas as perguntas.",
+      "opcion_etiqueta": "Texto da opção {{n}}",
+      "agregar_opcion": "Adicionar opção",
+      "quitar_opcion": "Remover opção",
+      "multiple": "É possível escolher várias respostas (é preciso marcar exatamente todas as corretas)",
+      "error": {
+        "sin_opciones": "Adicione pelo menos uma opção.",
+        "opcion_vacia": "Todas as opções precisam de um texto.",
+        "sin_correcta": "Marque a resposta correta.",
+        "varias_correctas": "Com seleção única só pode haver uma resposta correta."
+      }
+    }
   },
   "estudiante": {
     "title": "Meus formulários",
@@ -239,5 +258,18 @@
     "titulo": "Vídeo guia",
     "antes_de_responder": "Antes de responder, assista a este vídeo.",
     "ver": "Ver vídeo"
+  },
+  "quiz": {
+    "resultado": "Você acertou {{correctas}} de {{total}}; revise as perguntas marcadas e tente novamente.",
+    "reintentar": "Tentar novamente",
+    "aprobado": "Você foi aprovado no quiz! Acertou todas as perguntas.",
+    "pregunta_incorrecta": "Resposta incorreta. Revise-a antes de tentar novamente."
+  },
+  "bloqueo": {
+    "requiere_formulario": "Para abrir este formulário, primeiro você precisa preencher outro formulário do programa.",
+    "ir_al_formulario": "Ir ao formulário pendente"
+  },
+  "sesion": {
+    "no_iniciada": "Este formulário fica disponível quando a sessão começar ({{fecha}})."
   }
 }

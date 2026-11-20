@@ -125,7 +125,14 @@ const MATERIAL_DISPONIBLE_HTML: Record<Locale, (v: MaterialDisponibleVars) => st
 export interface RecordatorioProgramaVars {
   programaId: string;
   programaNombre: string;
-  formularios?: { plantillaId: string; nombre: string; tipoFormulario: string }[];
+  /** HU-25 §C: la jornada lleva la sesión a la que corresponde (enlace con `?sesionId=`). */
+  formularios?: {
+    plantillaId: string;
+    nombre: string;
+    tipoFormulario: string;
+    sesionId?: string | null;
+    sesionNumero?: number | null;
+  }[];
   faltantes?: ('presentacion' | 'bitacora' | 'plantillaProyecto')[];
   sesionNumero?: number;
   diasRestantes?: number;
@@ -253,6 +260,7 @@ const ENTREGABLES: Record<Locale, Record<'presentacion' | 'bitacora' | 'plantill
 };
 
 const SALUDO: Record<Locale, string> = { es: 'Hola', pt: 'Olá' };
+const SESION: Record<Locale, string> = { es: 'Sesión', pt: 'Sessão' };
 const PIE: Record<Locale, string> = {
   es: 'Recibes este correo automático porque participas en un programa de Danalytics.',
   pt: 'Você recebe este e-mail automático porque participa de um programa da Danalytics.',
@@ -289,7 +297,12 @@ function renderRecordatorio(tipo: TipoRecordatorio, locale: Locale, v: Recordato
     .map((p) => {
       const items: string[] = [];
       for (const f of p.formularios ?? []) {
-        items.push(`<a href="${base}/estudiante/formularios/${encodeURIComponent(f.plantillaId)}">${escapeHtml(f.nombre)}</a>`);
+        // HU-25 §C: un formulario por sesión (jornada) solo se abre con su `sesionId`.
+        const query = f.sesionId ? `?sesionId=${encodeURIComponent(f.sesionId)}` : '';
+        const sufijo = f.sesionId && f.sesionNumero != null ? ` (${SESION[locale] ?? SESION.es} ${f.sesionNumero})` : '';
+        items.push(
+          `<a href="${base}/estudiante/formularios/${encodeURIComponent(f.plantillaId)}${query}">${escapeHtml(f.nombre + sufijo)}</a>`,
+        );
       }
       for (const k of p.faltantes ?? []) items.push(escapeHtml((ENTREGABLES[locale] ?? ENTREGABLES.es)[k]));
       // Los avisos al facilitador ya nombran el programa en la introducción.

@@ -460,6 +460,7 @@ model Sesion {
   asistencias          Asistencia[]
   observaciones        ObservacionFacilitador[]
   formularios          SesionFormulario[]
+  respuestasFormulario RespuestaFormulario[] // HU-25 §C: respuestas de formularios recurrentes (jornada) por sesión
 
   @@unique([programaId, numeroSesion])
   @@index([programaId])
@@ -659,6 +660,10 @@ enum TipoFormulario {
   feedback
   bitacora
   plantilla_proyecto
+  descubrimiento // HU-25 (2): formulario previo de la sesión de descubrimiento; individual, uno por programa
+  quiz // HU-25 (4): quiz calificado de un video; individual, varios por programa
+  reto_ia // HU-25 (5): postulación de idea para el reto IA; individual, uno por programa
+  satisfaccion // HU-25 (8): encuesta de satisfacción de salida; individual, uno por programa
 }
 
 enum TipoCampo {
@@ -738,6 +743,8 @@ model RespuestaFormulario {
   programaId             String? // snapshot del programa al que responde (la encuesta de inicio también es por programa desde 6752e4e; las respuestas globales antiguas se migraron). null solo en datos heredados
   usuarioRespondienteId  String?
   grupoRespondienteId    String?
+  sesionId               String? // HU-25 §C: respuesta de un formulario recurrente (feedback/jornada) para UNA sesión; null en el resto
+  intentos               Int                 @default(0) // HU-25 §B: envíos fallidos de un quiz (reintentos ilimitados)
   datosRespuestaJson     Json                @default("{}")
   scoresPorDimensionJson Json? // RF-29: calculado SOLO server-side; el estudiante nunca lo ve
   estado                 EstadoRespuesta     @default(draft)
@@ -751,11 +758,13 @@ model RespuestaFormulario {
   usuarioRespondiente    Usuario?            @relation("RespuestaRespondiente", fields: [usuarioRespondienteId], references: [id])
   grupoRespondiente      Grupo?              @relation("RespuestaGrupo", fields: [grupoRespondienteId], references: [id])
   ultimoEditor           Usuario?            @relation("RespuestaUltimoEditor", fields: [ultimoEditorId], references: [id])
+  sesion                 Sesion?             @relation(fields: [sesionId], references: [id], onDelete: Cascade)
 
   @@index([programaId, estado])
   @@index([plantillaId])
   @@index([usuarioRespondienteId])
   @@index([grupoRespondienteId])
+  @@index([sesionId])
 }
 
 // ============================================================

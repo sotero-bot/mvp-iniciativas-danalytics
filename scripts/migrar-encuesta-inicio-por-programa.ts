@@ -35,7 +35,8 @@ async function main() {
     `[encuesta-inicio] encuestas de programa creadas: ${r.snapshotsCreados} · ` +
       `respuestas globales: ${r.respuestasGlobales} · copiadas: ${r.copiadas} · ` +
       `ya existían: ${r.yaExistian} · sin programa al responder: ${r.sinProgramaDestino} · ` +
-      `programas sin encuesta: ${r.programasSinEncuesta} · campos sin pareja: ${r.camposSinPareja}`,
+      `programas sin encuesta: ${r.programasSinEncuesta} · campos sin pareja: ${r.camposSinPareja} · ` +
+      `otras obligatorias creadas (HU-25): ${r.obligatoriasCreadas}`,
   );
 }
 

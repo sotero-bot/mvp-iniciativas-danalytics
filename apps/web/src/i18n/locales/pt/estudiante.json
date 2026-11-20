@@ -11,6 +11,8 @@
     "proxima_sesion_num": "Sessão {{numero}}",
     "proxima_recursos": "Apresentação e gravação disponíveis",
     "proxima_bloqueada": "Os recursos ficam disponíveis em {{fecha}}",
+    "proxima_bloqueada_formulario": "Preencha os formulários pendentes para desbloquear esta sessão",
+    "programa_con_bloqueos": "Formulários pendentes",
     "programas_title": "Meus programas",
     "programas_empty": "Você ainda não tem programas ativos.",
     "sesiones_progreso": "{{hechas}} de {{total}} sessões",
@@ -54,7 +56,12 @@
     "presentacion": "Ver apresentação",
     "presentacion_archivo": "Baixar apresentação",
     "facilitador": "Facilitador",
-    "formularios_sesion": "Formulários desta sessão"
+    "formularios_sesion": "Formulários desta sessão",
+    "formulario_al_iniciar": "Disponível quando a sessão começar",
+    "bloqueo_formulario": "Preencha «{{formulario}}» para desbloquear esta sessão",
+    "bloqueo_formulario_sesion": "Preencha «{{formulario}}» da sessão {{numero}} para desbloquear esta sessão",
+    "bloqueo_material_jornada": "Envie «{{formulario}}» desta sessão para ver o material",
+    "ir_formulario": "Ir ao formulário"
   },
   "programa": {
     "encuesta_inicio_title": "Pesquisa inicial: Uso de IA Generativa",
@@ -83,7 +90,8 @@
     "retos_col_grupo": "Grupo",
     "retos_col_integrantes": "Integrantes",
     "retos_col_estado": "Status",
-    "retos_col_fecha": "Data de entrega"
+    "retos_col_fecha": "Data de entrega",
+    "quizzes_pendientes": "Para abrir o diário de bordo e o modelo do projeto, primeiro seja aprovado nestes quizzes:"
   },
   "grupo": {
     "title": "Grupo",

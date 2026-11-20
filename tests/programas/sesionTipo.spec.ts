@@ -24,6 +24,8 @@ function build() {
       findUnique: vi.fn().mockResolvedValue({ id: 's1', programaId: 'p1' }),
       findMany: vi.fn().mockResolvedValue([]),
     },
+    // HU-25 decisión 4b: jornadas (feedback) ligadas a la sesión.
+    sesionFormulario: { count: vi.fn().mockResolvedValue(0) },
   };
   return { controller: new AdminProgramasController(prismaMock as any, {} as any, {} as any, {} as any), prismaMock };
 }
@@ -73,5 +75,32 @@ describe('updateSesion — tipo de sesión', () => {
       details: { campo: 'tipo' },
     });
     expect(prismaMock.sesion.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateSesion — la jornada solo en sesiones de entrenamiento (HU-25 decisión 4b)', () => {
+  it.each(['entendimiento', 'mentoria'])('con una jornada ligada, cambiar a %s → JORNADA_SOLO_ENTRENAMIENTO sin tocar la BD', async (tipo) => {
+    const { controller, prismaMock } = build();
+    prismaMock.sesionFormulario.count.mockResolvedValue(1);
+    await expect(controller.updateSesion('s1', { tipo } as any)).rejects.toMatchObject({
+      code: 'JORNADA_SOLO_ENTRENAMIENTO',
+      details: { campo: 'tipo' },
+    });
+    expect(prismaMock.sesionFormulario.count).toHaveBeenCalledWith({
+      where: { sesionId: 's1', plantilla: { tipoFormulario: 'feedback' } },
+    });
+    expect(prismaMock.sesion.update).not.toHaveBeenCalled();
+  });
+
+  it('sin jornada ligada, cambiar a mentoría se permite', async () => {
+    const { controller, prismaMock } = build();
+    await controller.updateSesion('s1', { tipo: 'mentoria' } as any);
+    expect(prismaMock.sesion.update).toHaveBeenCalled();
+  });
+
+  it('cambiar a entrenamiento no consulta las jornadas', async () => {
+    const { controller, prismaMock } = build();
+    await controller.updateSesion('s1', { tipo: 'entrenamiento' } as any);
+    expect(prismaMock.sesionFormulario.count).not.toHaveBeenCalled();
   });
 });

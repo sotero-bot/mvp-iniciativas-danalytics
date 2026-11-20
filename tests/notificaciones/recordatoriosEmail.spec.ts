@@ -100,6 +100,18 @@ describe('EmailService — recordatorios', () => {
     expect(html).not.toContain('Apresentação final');
   });
 
+  it('HU-25 §C: la jornada enlaza al formulario con ?sesionId= y nombra la sesión (es/pt)', async () => {
+    const jornada = { plantillaId: 'fb', nombre: 'Evaluación de la jornada', tipoFormulario: 'feedback', sesionId: 's 2', sesionNumero: 2 };
+    const a = build();
+    await a.service.sendRecordatorioFormularios('u@x.com', 'es', { nombreUsuario: 'Ana', programas: [{ ...prog, formularios: [jornada] }] }, refs);
+    const es = a.transport.send.mock.calls[0][0].html;
+    expect(es).toContain('href="https://app.example.com/estudiante/formularios/fb?sesionId=s%202"');
+    expect(es).toContain('Evaluación de la jornada (Sesión 2)');
+    const b = build();
+    await b.service.sendRecordatorioFormularios('u@x.com', 'pt', { nombreUsuario: 'Ana', programas: [{ ...prog, formularios: [jornada] }] }, refs);
+    expect(b.transport.send.mock.calls[0][0].html).toContain('Evaluación de la jornada (Sessão 2)');
+  });
+
   it('con varios programas el enlace va al listado de programas y se listan todos', async () => {
     const { service, transport } = build();
     await service.sendRecordatorioSeguimientoReto('u@x.com', 'es', {

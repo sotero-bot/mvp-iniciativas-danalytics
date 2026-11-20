@@ -12,7 +12,8 @@ import { ProgramaFormModal } from './ProgramaFormModal';
 import { ProgramaDetailDrawer } from './ProgramaDetailDrawer';
 import { MatriculaModal } from './MatriculaModal';
 import type { EstadoPrograma, EmpresaLite, FacilitadorLite, Programa, PlantillaGlobalLite, FormState } from './programas.types';
-import { TIPOS_SNAPSHOT } from './programas.types';
+// HU-25 §A: la selección por defecto (sin quiz, que se copia entero) vive en tiposFormulario.ts.
+import { defaultPlantillaSeleccion } from './tiposFormulario';
 import { ApiError } from '../../shared/api/fetchWithErrorMapping';
 import { errorDesdeApi, recursoDesdeApi, recursosParaEnviar, validarRecursosForm } from './recursosPrograma';
 import type { ErroresRecursos } from './recursosPrograma';
@@ -25,18 +26,6 @@ const ESTADO_VARIANTS: Record<EstadoPrograma, StatusVariant> = {
   finalizado: 'info',
   cancelado:  'danger',
 };
-
-// Selección por defecto: la versión vigente (activa, o la más reciente) de cada tipo.
-// `globs` viene ordenado por version desc del backend.
-function defaultPlantillaSeleccion(globs: PlantillaGlobalLite[]): Record<string, string> {
-  const sel: Record<string, string> = {};
-  for (const tipo of TIPOS_SNAPSHOT) {
-    const delTipo = globs.filter(g => g.tipoFormulario === tipo);
-    if (delTipo.length === 0) continue;
-    sel[tipo] = (delTipo.find(g => g.activa) ?? delTipo[0]).id;
-  }
-  return sel;
-}
 
 const emptyForm: FormState = {
   nombre: '',

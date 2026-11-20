@@ -494,8 +494,9 @@ export class AdminProgramasController {
         // Se toma ya (aunque sea borrador) para fijar la versión elegida; la
         // activación posterior no la sobrescribe (ver updatePrograma).
         await this.snapshots.snapshotDesdeSeleccion(programa.id, seleccion);
-        // La encuesta de inicio es obligatoria: si la selección no la trae, va la vigente.
-        await this.snapshots.asegurarDiagnosticoInicial(programa.id);
+        // Plantillas obligatorias (HU-25 §A): encuesta de inicio, descubrimiento, satisfacción,
+        // encuesta de salida y todos los quizzes. Si la selección no las trae, van las vigentes.
+        await this.snapshots.asegurarPlantillasObligatorias(programa.id);
       } else if (programa.estado === EstadoPrograma.activo) {
         // Sin selección: un programa creado DIRECTAMENTE en "activo" (seeds/alta
         // rápida) copia todas las globales activas.
@@ -570,8 +571,8 @@ export class AdminProgramasController {
     if (existing.estado === EstadoPrograma.borrador && body.estado === EstadoPrograma.activo) {
       const yaTieneSnapshot = await this.prisma.plantillaFormulario.count({ where: { programaId: id } });
       if (yaTieneSnapshot === 0) await this.snapshots.snapshotPrograma(id);
-      // La encuesta de inicio es obligatoria en todo programa activo.
-      await this.snapshots.asegurarDiagnosticoInicial(id);
+      // Plantillas obligatorias en todo programa activo (HU-25 §A).
+      await this.snapshots.asegurarPlantillasObligatorias(id);
     }
     return shapePrograma((await conFotoUrlEnProgramas(this.s3, [actualizado]))[0]);
   }
@@ -699,7 +700,17 @@ export class AdminProgramasController {
     const existing = await this.prisma.sesion.findUnique({ where: { id } });
     if (!existing) throw new AppError('SESION_NOT_FOUND');
     const data: Prisma.SesionUpdateInput = {};
-    if (body.tipo !== undefined) data.tipo = validarTipoSesion(body.tipo);
+    if (body.tipo !== undefined) {
+      data.tipo = validarTipoSesion(body.tipo);
+      // HU-25 decisión 4b: la jornada (feedback) solo vive en sesiones de entrenamiento. Con una
+      // jornada ligada, el tipo no cambia a otro hasta desligarla (PUT sesiones/:id/formularios).
+      if (data.tipo !== 'entrenamiento') {
+        const jornadas = await this.prisma.sesionFormulario.count({
+          where: { sesionId: id, plantilla: { tipoFormulario: 'feedback' } },
+        });
+        if (jornadas > 0) throw new AppError('JORNADA_SOLO_ENTRENAMIENTO', { details: { campo: 'tipo' } });
+      }
+    }
     if (body.numeroSesion !== undefined) {
       // RF-01: no exceder el nº de sesiones esperadas del programa.
       const prog = await this.prisma.programa.findUnique({
