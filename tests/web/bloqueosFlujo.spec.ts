@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 
 import {
   bloqueoDe,
+  faltanteEfectivo,
   faltanteTo,
   gateFormulariosActivo,
   ordenarPendientes,
@@ -69,5 +70,26 @@ describe('ordenarPendientes — lo bloqueante primero', () => {
   it('un quiz bloqueante va antes que un entregable no bloqueante', () => {
     const r = ordenarPendientes([mk('entregable', 'e', false), mk('formulario', 'q', true), mk('encuesta_inicio', 'i', true)]);
     expect(r.map((p) => p.nombre)).toEqual(['i', 'q', 'e']);
+  });
+});
+
+describe('faltanteEfectivo', () => {
+  const jornada = { plantillaId: 'jor', tipoFormulario: 'feedback', sesionId: 's2' };
+  const descubrimiento = { plantillaId: 'desc', tipoFormulario: 'descubrimiento', sesionId: null };
+
+  it('jornada bloqueada → devuelve lo que la desbloquea (el descubrimiento)', () => {
+    const bloqueos: Bloqueo[] = [{ recurso: 'jornada', faltan: [descubrimiento] }];
+    expect(faltanteEfectivo(jornada, bloqueos)).toEqual(descubrimiento);
+  });
+
+  it('jornada no bloqueada → devuelve el mismo faltante', () => {
+    expect(faltanteEfectivo(jornada, [])).toBe(jornada);
+    expect(faltanteEfectivo(jornada, [{ recurso: 'jornada', faltan: [] }])).toBe(jornada);
+    expect(faltanteEfectivo(jornada, undefined)).toBe(jornada);
+  });
+
+  it('faltante que no es jornada → devuelve el mismo', () => {
+    const bloqueos: Bloqueo[] = [{ recurso: 'jornada', faltan: [descubrimiento] }];
+    expect(faltanteEfectivo(descubrimiento, bloqueos)).toBe(descubrimiento);
   });
 });

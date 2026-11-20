@@ -98,6 +98,13 @@ export function faltanteTo(f: Pick<FormularioFaltante, 'plantillaId' | 'sesionId
   return `/estudiante/formularios/${f.plantillaId}?${sesion}from=${encodeURIComponent(from)}`;
 }
 
+// Si el faltante es una jornada (sesionId != null) y la jornada está bloqueada, devuelve lo que la
+// desbloquea (p. ej. el descubrimiento): enlazar a la jornada llevaría a otro candado. Si no, el mismo.
+export function faltanteEfectivo(f: FormularioFaltante, bloqueos: Bloqueo[] | undefined): FormularioFaltante {
+  if (!f.sesionId) return f;
+  return bloqueoDe(bloqueos, 'jornada')?.faltan[0] ?? f;
+}
+
 const ORDEN_TIPO: Record<PendienteTipo, number> = {
   encuesta_inicio: 0,
   matricula: 1,

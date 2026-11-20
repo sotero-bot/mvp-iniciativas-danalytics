@@ -61,6 +61,7 @@
     "bloqueo_formulario": "Preencha «{{formulario}}» para desbloquear esta sessão",
     "bloqueo_formulario_sesion": "Preencha «{{formulario}}» da sessão {{numero}} para desbloquear esta sessão",
     "bloqueo_material_jornada": "Envie «{{formulario}}» desta sessão para ver o material",
+    "jornada_requiere": "Complete «{{formulario}}» para responder à jornada",
     "ir_formulario": "Ir ao formulário"
   },
   "programa": {
@@ -68,6 +69,9 @@
     "encuesta_inicio_desc": "Antes de acessar o programa, complete esta breve pesquisa sobre seu uso de IA generativa.",
     "encuesta_inicio_gate": "Complete a pesquisa inicial para desbloquear o restante do programa.",
     "encuesta_inicio_hecha": "Pesquisa inicial concluída. Obrigado!",
+    "descubrimiento_title": "Antes da sua sessão de entendimento",
+    "descubrimiento_desc": "Conte-nos sobre o seu trabalho para preparar as sessões.",
+    "descubrimiento_gate": "Desbloqueia a avaliação de cada jornada e as sessões de entendimento",
     "bloqueado_banner": "Disponível após concluir a pesquisa inicial.",
     "grupo_title": "Meu grupo",
     "formularios_title": "Formulários do programa",

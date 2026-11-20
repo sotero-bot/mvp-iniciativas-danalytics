@@ -13,7 +13,7 @@ import { GrupoIntegrantes } from './GrupoIntegrantes';
 import { GrupoRecursosEstado } from './GrupoRecursosEstado';
 import type { MiGrupo } from './GrupoRecursosEstado';
 import type { TipoSesion } from '../admin/programas.types';
-import { bloqueoDe, faltanteTo, gateFormulariosActivo } from './pendientes';
+import { bloqueoDe, faltanteEfectivo, faltanteTo, gateFormulariosActivo } from './pendientes';
 import type { Bloqueo, FormularioFaltante, PendientesAgrupados } from './pendientes';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -151,6 +151,8 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   const nombreFormulario = (id: string) => formularios.find((f) => f.id === id)?.nombre ?? '—';
   const numeroSesion = (id: string | null) => sesiones.find((x) => x.id === id)?.numeroSesion ?? null;
   const quizzesPendientes = bloqueoDe(bloqueos, 'plantillas_grupo')?.faltan ?? [];
+  // HU-25 §D: lo que falta para responder la jornada (descubrimiento); null si no está bloqueada.
+  const bloqueoJornada = bloqueoDe(bloqueos, 'jornada');
 
   const misGrupos = grupos.filter((g) => g.programa.id === programaId);
   // Formularios propios del programa (feedback, diagnóstico final). El diagnóstico
@@ -160,6 +162,11 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   );
   // HU-25 §C: la jornada (recurrente) se responde desde cada sesión, no desde el listado general.
   const formulariosGenerales = formulariosPrograma.filter((f) => !f.recurrente);
+  // HU-25 decisión 4b: el descubrimiento se pide siempre y desbloquea la jornada y el entendimiento.
+  // Mientras no esté enviado se destaca arriba (sigue también en el panel inferior).
+  const descubrimientoPendiente = formulariosPrograma.find(
+    (f) => f.tipoFormulario === 'descubrimiento' && f.estado !== 'enviado',
+  );
   const programaNombre =
     resumenPrograma?.nombre ??
     formulariosPrograma[0]?.programa?.nombre ??
@@ -232,6 +239,10 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
 
       {!loading && encuestaInicio && (
         <EncuestaInicioCard encuesta={encuestaInicio} gateActivo={gateActivo} from={from} />
+      )}
+
+      {!loading && !gateActivo && descubrimientoPendiente && (
+        <DescubrimientoCard formulario={descubrimientoPendiente} from={from} />
       )}
 
       {/* Fuera del contenedor atenuado por gateActivo: saber en qué fase estás no se bloquea. */}
@@ -324,6 +335,8 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
                         from={from}
                         nombreFormulario={nombreFormulario}
                         numeroSesion={numeroSesion}
+                        bloqueos={bloqueos}
+                        bloqueoJornada={bloqueoJornada}
                       />
                     ))}
                   </div>
@@ -443,6 +456,40 @@ function EncuestaInicioCard({
   );
 }
 
+// HU-25 decisión 4b: el descubrimiento pendiente, destacado como la encuesta de inicio. Al enviarlo
+// la tarjeta desaparece (sin aviso de completado).
+function DescubrimientoCard({ formulario: f, from }: { formulario: FormularioDisponible; from: string }) {
+  const { t } = useTranslation(['estudiante', 'formularios']);
+  return (
+    <div
+      className="card"
+      style={{
+        padding: 'var(--space-5)',
+        marginBottom: 'var(--space-5)',
+        borderLeft: '4px solid var(--color-warning)',
+      }}
+    >
+      <div className="eyebrow">{t('formularios:tipos.descubrimiento')}</div>
+      <div style={{ fontWeight: 600, fontSize: '1.1rem', margin: 'var(--space-1) 0 var(--space-2)' }}>
+        {t('estudiante:programa.descubrimiento_title')}
+      </div>
+      <div style={{ fontSize: '0.9rem', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-3)' }}>
+        {t('estudiante:programa.descubrimiento_desc')}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+        <Link className="btn btn-primary" to={`/estudiante/formularios/${f.id}?from=${encodeURIComponent(from)}`}>
+          {f.estado === 'en_progreso'
+            ? t('formularios:estudiante.continuar')
+            : t('formularios:estudiante.responder')}
+        </Link>
+        <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+          🔒 {t('estudiante:programa.descubrimiento_gate')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function GrupoCard({
   grupo: g,
   from,
@@ -540,6 +587,8 @@ function SesionCard({
   from,
   nombreFormulario,
   numeroSesion,
+  bloqueos,
+  bloqueoJornada,
 }: {
   sesion: Sesion;
   lang: string;
@@ -548,9 +597,14 @@ function SesionCard({
   from: string;
   nombreFormulario: (id: string) => string;
   numeroSesion: (id: string | null) => number | null;
+  bloqueos: Bloqueo[];
+  bloqueoJornada: Bloqueo | null;
 }) {
-  // HU-25 §D: bloqueada por un formulario → candado con el primero que falta y enlace a él.
-  const faltante = s.motivoBloqueo === 'formulario' ? s.faltan?.[0] ?? null : null;
+  // HU-25 §D: bloqueada por un formulario → candado con el primero que falta y enlace a él. Si ese
+  // faltante es una jornada a su vez bloqueada, se apunta a lo que la desbloquea (descubrimiento).
+  const primerFaltante = s.motivoBloqueo === 'formulario' ? s.faltan?.[0] ?? null : null;
+  const faltante = primerFaltante ? faltanteEfectivo(primerFaltante, bloqueos) : null;
+  const requisitoJornada = bloqueoJornada?.faltan[0] ?? null;
   const porTiempo = new Date(s.desbloqueaEn).getTime() > Date.now();
   // Sin acceso a la sesión no se muestran sus formularios ligados (lo exige el servidor).
   const formulariosVisibles = s.accesoBloqueado ? [] : formularios;
@@ -563,8 +617,9 @@ function SesionCard({
       : t('estudiante:sesiones.bloqueo_formulario', { formulario });
   };
   return (
-    <div className="card" style={{ padding: 'var(--space-4)', opacity: s.bloqueada ? 0.6 : 1 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
+    <div className="card" style={{ padding: 'var(--space-4)' }}>
+      {/* La opacidad de "bloqueada" solo atenúa la cabecera/recursos, no los formularios de abajo. */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', opacity: s.bloqueada ? 0.6 : 1 }}>
         <div>
           <div style={{ fontWeight: 600 }}>
             {t('estudiante:sesiones.numero', { numero: s.numeroSesion })} — {s.titulo}
@@ -635,12 +690,23 @@ function SesionCard({
                 <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.9rem' }}>{f.nombre}</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                    {habilitado ? (
+                    {!habilitado ? (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                        {t('estudiante:sesiones.formulario_al_iniciar')}
+                      </span>
+                    ) : f.recurrente && requisitoJornada ? (
+                      <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-1)', fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                        <span>
+                          🔒 {t('estudiante:sesiones.jornada_requiere', { formulario: nombreFormulario(requisitoJornada.plantillaId) })}
+                        </span>
+                        <Link to={faltanteTo(requisitoJornada, from)}>{t('estudiante:sesiones.ir_formulario')}</Link>
+                      </span>
+                    ) : (
                       <>
                         <StatusBadge variant={ESTADO_VARIANT[estado] ?? 'neutral'}>
                           {t(`formularios:estudiante.estado.${estado}`)}
                         </StatusBadge>
-                        <Link className="btn" to={`/estudiante/formularios/${f.id}?${query}from=${encodeURIComponent(from)}`}>
+                        <Link className={`btn btn-sm ${estado === 'enviado' ? 'btn-secondary' : 'btn-primary'}`} to={`/estudiante/formularios/${f.id}?${query}from=${encodeURIComponent(from)}`}>
                           {estado === 'pendiente'
                             ? t('formularios:estudiante.responder')
                             : estado === 'en_progreso'
@@ -648,10 +714,6 @@ function SesionCard({
                               : t('formularios:estudiante.ver_estado')}
                         </Link>
                       </>
-                    ) : (
-                      <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
-                        {t('estudiante:sesiones.formulario_al_iniciar')}
-                      </span>
                     )}
                   </span>
                 </div>
