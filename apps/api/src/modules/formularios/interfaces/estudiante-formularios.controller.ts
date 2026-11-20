@@ -15,7 +15,7 @@ import {
 import { derivarConfigPublica } from '../application/form-config';
 import { calcularScoresPorDimension, CampoParaScoring } from '../application/scoring';
 import { calificarQuiz } from '../application/calificar-quiz';
-import { formatearModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
+import { formatearModelos, sustituirModelos, sustituirModelosEnCampo, TIPOS_CON_MODELOS_IA } from '../application/sustituir-modelos';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../application/encuesta-inicio';
 import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../application/tipos-formulario';
 
@@ -165,16 +165,16 @@ export class EstudianteFormulariosController {
           ])
         : [{}, {}];
 
-    // Encuesta de inicio del programa: "Gemini" en los enunciados → modelos del programa.
-    const modelos = await this.modelosDeEncuestaInicio(plantilla, locale);
+    // Encuestas de ingreso/salida y jornada: "Gemini" en los enunciados → modelos del programa.
+    const modelos = await this.modelosDelPrograma(plantilla, locale);
 
     const pt = plantillaOverlay[plantilla.id] ?? {};
     return {
       id: plantilla.id,
       programaId: plantilla.programaId,
       tipoFormulario: plantilla.tipoFormulario,
-      nombre: pt.nombre ?? plantilla.nombre,
-      descripcion: pt.descripcion ?? plantilla.descripcion,
+      nombre: sustituirModelos(pt.nombre ?? plantilla.nombre, modelos),
+      descripcion: sustituirModelos(pt.descripcion ?? plantilla.descripcion, modelos),
       videoUrl: plantilla.videoUrl, // HU-09: video guía (no se traduce por idioma)
       // HU-25 §C: sesión a la que corresponde la respuesta (solo formularios recurrentes).
       // `iniciada: false` → la web lo muestra deshabilitado hasta `fechaProgramada`.
@@ -369,13 +369,14 @@ export class EstudianteFormulariosController {
     }
   }
 
-  // Modelos de IA con los que se personaliza la encuesta de inicio: los del programa
-  // dueño del snapshot. null (texto intacto) para otros formularios o sin modelos.
-  private async modelosDeEncuestaInicio(
+  // Modelos de IA con los que se personalizan los formularios que nombran la herramienta
+  // (TIPOS_CON_MODELOS_IA): los del programa dueño del snapshot. null (texto intacto) para
+  // otros formularios o sin modelos.
+  private async modelosDelPrograma(
     plantilla: { programaId: string | null; tipoFormulario: TipoFormulario },
     locale: string | undefined,
   ): Promise<string | null> {
-    if (plantilla.tipoFormulario !== 'diagnostico_inicial' || !plantilla.programaId) return null;
+    if (!TIPOS_CON_MODELOS_IA.has(plantilla.tipoFormulario) || !plantilla.programaId) return null;
     const programa = await this.prisma.programa.findUnique({
       where: { id: plantilla.programaId },
       select: { modelosIa: true },

@@ -1,3 +1,5 @@
+import type { TipoFormulario } from '@prisma/client';
+
 import { etiquetasModelosIa } from '../../../shared/catalogos/modelos-ia';
 
 /**
@@ -9,6 +11,16 @@ import { etiquetasModelosIa } from '../../../shared/catalogos/modelos-ia';
  */
 
 const PALABRA_GEMINI = /\bGemini\b/g;
+
+/**
+ * Formularios cuyo texto nombra la herramienta del programa (HU-25 §F): encuesta de ingreso,
+ * encuesta de salida y evaluación de la jornada.
+ */
+export const TIPOS_CON_MODELOS_IA: ReadonlySet<TipoFormulario> = new Set<TipoFormulario>([
+  'diagnostico_inicial',
+  'diagnostico_final',
+  'feedback',
+]);
 
 /**
  * Lista legible y localizada de los modelos, en el orden del catálogo: "Gemini",

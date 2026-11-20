@@ -200,7 +200,7 @@ async function main() {
       totalSesionesEsperadas: 7,
       presentacionDesdeSesion: 6,
       bitacoraHabilitadaEn: fecha(-10),
-      modelosIa: ['gemini'],
+      modelosIa: ['gemini', 'claude'],
       fechaInicio: fecha(-25),
       fechaFin: fecha(30),
       facilitadores: { create: [{ id: randomUUID(), usuarioId: fac1.id }, { id: randomUUID(), usuarioId: fac2.id }] },

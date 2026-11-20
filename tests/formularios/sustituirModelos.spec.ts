@@ -164,11 +164,32 @@ describe('getFormulario — encuesta de inicio con los modelos de SU programa', 
     expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Gemini empresarial?');
   });
 
-  it('otros formularios (p. ej. feedback de programa) no se sustituyen ni consultan modelos', async () => {
-    const findUnique = vi.fn();
-    const { controller } = build({ id: 'fb', programaId: 'prog1', tipoFormulario: 'feedback' }, findUnique);
+  // HU-25 §F: la encuesta de salida y la jornada también nombran "Gemini".
+  it('encuesta de salida (diagnostico_final): enunciados con los modelos del programa', async () => {
+    const { controller } = build(
+      { id: 'sal', programaId: 'prog1', tipoFormulario: 'diagnostico_final' },
+      vi.fn().mockResolvedValue({ modelosIa: ['gemini', 'claude'] }),
+    );
+    const r = await controller.getFormulario('sal', ACTOR, 'es');
+    expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Gemini o Claude empresarial?');
+    expect(r.campos[1].configPublica.opciones).toEqual([{ valor: 'gemini', etiqueta: 'Gemini' }]);
+  });
 
+  it('jornada (feedback): también el nombre y la descripción de la plantilla', async () => {
+    const { controller } = build(
+      { id: 'fb', programaId: 'prog1', tipoFormulario: 'feedback', nombre: 'Evaluación', descripcion: 'Curso de Gemini' },
+      vi.fn().mockResolvedValue({ modelosIa: ['claude'] }),
+    );
     const r = await controller.getFormulario('fb', ACTOR, 'es', 's1');
+    expect(r.descripcion).toBe('Curso de Claude');
+    expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Claude empresarial?');
+  });
+
+  it('otros formularios (p. ej. quiz) no se sustituyen ni consultan modelos', async () => {
+    const findUnique = vi.fn();
+    const { controller } = build({ id: 'qz', programaId: 'prog1', tipoFormulario: 'quiz' }, findUnique);
+
+    const r = await controller.getFormulario('qz', ACTOR, 'es');
 
     expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Gemini empresarial?');
     expect(findUnique).not.toHaveBeenCalled();
