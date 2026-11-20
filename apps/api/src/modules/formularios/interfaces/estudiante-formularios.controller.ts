@@ -15,7 +15,7 @@ import {
 import { derivarConfigPublica } from '../application/form-config';
 import { calcularScoresPorDimension, CampoParaScoring } from '../application/scoring';
 import { calificarQuiz } from '../application/calificar-quiz';
-import { formatearModelos, sustituirModelos, sustituirModelosEnCampo, TIPOS_CON_MODELOS_IA } from '../application/sustituir-modelos';
+import { formatearModelos, sustituirModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../application/encuesta-inicio';
 import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../application/tipos-formulario';
 
@@ -165,7 +165,7 @@ export class EstudianteFormulariosController {
           ])
         : [{}, {}];
 
-    // Encuestas de ingreso/salida y jornada: "Gemini" en los enunciados → modelos del programa.
+    // "Gemini" en los enunciados → modelos del programa (las opciones no se tocan).
     const modelos = await this.modelosDelPrograma(plantilla, locale);
 
     const pt = plantillaOverlay[plantilla.id] ?? {};
@@ -369,14 +369,13 @@ export class EstudianteFormulariosController {
     }
   }
 
-  // Modelos de IA con los que se personalizan los formularios que nombran la herramienta
-  // (TIPOS_CON_MODELOS_IA): los del programa dueño del snapshot. null (texto intacto) para
-  // otros formularios o sin modelos.
+  // Modelos de IA con los que se personaliza el formulario: los del programa dueño del
+  // snapshot. null (texto intacto) sin programa o sin modelos.
   private async modelosDelPrograma(
-    plantilla: { programaId: string | null; tipoFormulario: TipoFormulario },
+    plantilla: { programaId: string | null },
     locale: string | undefined,
   ): Promise<string | null> {
-    if (!TIPOS_CON_MODELOS_IA.has(plantilla.tipoFormulario) || !plantilla.programaId) return null;
+    if (!plantilla.programaId) return null;
     const programa = await this.prisma.programa.findUnique({
       where: { id: plantilla.programaId },
       select: { modelosIa: true },

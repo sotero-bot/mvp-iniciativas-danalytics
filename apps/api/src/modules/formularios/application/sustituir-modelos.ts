@@ -1,26 +1,15 @@
-import type { TipoFormulario } from '@prisma/client';
-
 import { etiquetasModelosIa } from '../../../shared/catalogos/modelos-ia';
 
 /**
- * Encuesta de inicio (plantilla global `diagnostico_inicial`): su texto en BD nombra a
- * "Gemini" porque replica el Google Form original. Al servirla al estudiante, "Gemini"
- * se reemplaza por los modelos de IA del programa (Programa.modelosIa) SOLO en los
- * enunciados (etiqueta, descripción y título de sección), nunca en las opciones de
- * respuesta. La BD no se modifica: es un replace en memoria.
+ * Los formularios en BD nombran a "Gemini" porque replican los Google Forms originales. Al
+ * servir CUALQUIER formulario de un programa, "Gemini" se reemplaza por los modelos de IA del
+ * programa (Programa.modelosIa) en los enunciados: nombre y descripción del formulario,
+ * etiqueta, descripción y título de sección de cada campo. Las opciones de respuesta NUNCA se
+ * tocan (son listas de herramientas o respuestas ya registradas). La BD no se modifica: es un
+ * replace en memoria.
  */
 
 const PALABRA_GEMINI = /\bGemini\b/g;
-
-/**
- * Formularios cuyo texto nombra la herramienta del programa (HU-25 §F): encuesta de ingreso,
- * encuesta de salida y evaluación de la jornada.
- */
-export const TIPOS_CON_MODELOS_IA: ReadonlySet<TipoFormulario> = new Set<TipoFormulario>([
-  'diagnostico_inicial',
-  'diagnostico_final',
-  'feedback',
-]);
 
 /**
  * Lista legible y localizada de los modelos, en el orden del catálogo: "Gemini",

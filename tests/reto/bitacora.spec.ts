@@ -223,3 +223,28 @@ describe('PUT bitácora/draft (RF-16/RF-30/RNF-09)', () => {
     });
   });
 });
+
+describe('Herramientas del programa en los enunciados (HU-25 §F)', () => {
+  it('"Gemini" en nombre, descripción y etiquetas → modelos del programa; opciones intactas', async () => {
+    const { controller } = buildController({
+      prisma: {
+        grupo: {
+          findUnique: vi.fn().mockResolvedValue({ ...GRUPO, programa: { ...GRUPO.programa, modelosIa: ['gemini', 'claude'] } }),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+        plantillaFormulario: {
+          findFirst: vi.fn().mockResolvedValue({ ...PLANTILLA_BITACORA, descripcion: 'Registra tus prompts en Gemini' }),
+        },
+        campoFormulario: {
+          findMany: vi.fn().mockResolvedValue([
+            { ...CAMPOS[1], campoPadreId: null, etiqueta: '¿Qué hiciste en Gemini?', configJson: { opciones: [{ valor: 'g', etiqueta: 'Gemini' }] } },
+          ]),
+        },
+      },
+    });
+    const r: any = await controller.getBitacora('g1', ACTOR);
+    expect(r.descripcion).toBe('Registra tus prompts en Gemini o Claude');
+    expect(r.campos[0].etiqueta).toBe('¿Qué hiciste en Gemini o Claude?');
+    expect(r.campos[0].configPublica.opciones).toEqual([{ valor: 'g', etiqueta: 'Gemini' }]);
+  });
+});

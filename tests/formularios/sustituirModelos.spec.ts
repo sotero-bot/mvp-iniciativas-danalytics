@@ -185,13 +185,15 @@ describe('getFormulario — encuesta de inicio con los modelos de SU programa', 
     expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Claude empresarial?');
   });
 
-  it('otros formularios (p. ej. quiz) no se sustituyen ni consultan modelos', async () => {
-    const findUnique = vi.fn();
-    const { controller } = build({ id: 'qz', programaId: 'prog1', tipoFormulario: 'quiz' }, findUnique);
+  it('cualquier otro formulario del programa (p. ej. quiz) también adapta sus enunciados, no sus opciones', async () => {
+    const { controller } = build(
+      { id: 'qz', programaId: 'prog1', tipoFormulario: 'quiz' },
+      vi.fn().mockResolvedValue({ modelosIa: ['claude'] }),
+    );
 
     const r = await controller.getFormulario('qz', ACTOR, 'es');
 
-    expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Gemini empresarial?');
-    expect(findUnique).not.toHaveBeenCalled();
+    expect(r.campos[0].etiqueta).toBe('¿Tienes una cuenta en Claude empresarial?');
+    expect(r.campos[1].configPublica.opciones).toEqual([{ valor: 'gemini', etiqueta: 'Gemini' }]);
   });
 });

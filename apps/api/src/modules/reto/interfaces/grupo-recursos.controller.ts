@@ -15,6 +15,7 @@ import {
 } from '../../../shared/i18n/translatable-locales';
 import { presentacionHabilitada } from '../../programas/application/fase-programa';
 import { derivarConfigPublica } from '../../formularios/application/form-config';
+import { formatearModelos, sustituirModelos, sustituirModelosEnCampo } from '../../formularios/application/sustituir-modelos';
 
 // Fase 3 (Plan 2 §3.1 — RF-16/RF-30/RF-31/RF-32): recursos de GRUPO. Bitácora y
 // plantilla del proyecto reutilizan el form builder de Fase 2 con
@@ -54,6 +55,7 @@ const GRUPO_SELECT = {
       estado: true,
       presentacionDesdeSesion: true,
       bitacoraHabilitadaEn: true, // O-01: gate de visibilidad de la bitácora
+      modelosIa: true, // HU-25 §F: "Gemini" de los enunciados → herramientas del programa
       empresa: { select: { nombre: true } },
       sesiones: { select: { numeroSesion: true, fechaProgramada: true } }, // gate de presentación
     },
@@ -367,23 +369,28 @@ export class GrupoRecursosController {
         : [{}, {}];
 
     const pt = plantillaOverlay[plantilla.id] ?? {};
+    // "Gemini" en los enunciados → herramientas del programa (las opciones no se tocan).
+    const modelos = formatearModelos(grupo.programa.modelosIa, locale);
     return {
       grupo: { id: grupo.id, nombre: grupo.nombre, programaId: grupo.programaId },
       bloqueada,
       finalizado,
       plantillaId: plantilla.id,
       tipoFormulario: plantilla.tipoFormulario,
-      nombre: pt.nombre ?? plantilla.nombre,
-      descripcion: pt.descripcion ?? plantilla.descripcion,
+      nombre: sustituirModelos(pt.nombre ?? plantilla.nombre, modelos),
+      descripcion: sustituirModelos(pt.descripcion ?? plantilla.descripcion, modelos),
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
-        return {
-          ...campo,
-          etiqueta: ct.etiqueta ?? campo.etiqueta,
-          descripcion: ct.descripcion ?? campo.descripcion,
-          // RNF-04/RN-02: nunca configJson; solo la config pública derivada.
-          configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
-        };
+        return sustituirModelosEnCampo(
+          {
+            ...campo,
+            etiqueta: ct.etiqueta ?? campo.etiqueta,
+            descripcion: ct.descripcion ?? campo.descripcion,
+            // RNF-04/RN-02: nunca configJson; solo la config pública derivada.
+            configPublica: derivarConfigPublica(campo.tipoCampo, configJson),
+          },
+          modelos,
+        );
       }),
       respuesta: respuesta
         ? {
