@@ -63,6 +63,12 @@ function plantilla(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// De una respuesta que se pide ANTES de su sesión (descubrimiento): sigue siendo pendiente aunque
+// la sesión ligada sea futura. Sirve para probar la agrupación por sesión sin depender de fechas.
+function previo(overrides: Record<string, unknown> = {}) {
+  return plantilla({ nombre: 'Descubrimiento', tipoFormulario: 'descubrimiento', ...overrides });
+}
+
 function build(opts: { programas?: unknown[]; plantillas?: unknown[]; matriculas?: unknown[]; accesoDenegado?: boolean } = {}) {
   const prisma = {
     programa: { findMany: vi.fn().mockResolvedValue(opts.programas ?? [programa()]), findFirst: vi.fn() },
@@ -131,7 +137,7 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   });
 
   it('formulario ligado a la sesión 2 → porSesion', async () => {
-    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(2) })] });
+    const { controller } = build({ plantillas: [previo({ sesiones: enSesiones(2) })] });
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
     expect(r.generales).toEqual([]);
     expect(r.porSesion).toHaveLength(1);
@@ -170,7 +176,7 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   });
 
   it('una sesión sin pendientes no aparece en porSesion', async () => {
-    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(2) })] });
+    const { controller } = build({ plantillas: [previo({ sesiones: enSesiones(2) })] });
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
     expect(r.porSesion.map((s: any) => s.numeroSesion)).toEqual([2]);
   });
@@ -178,9 +184,9 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   it('porSesion va ordenado por numeroSesion ascendente y marca realizada', async () => {
     const { controller } = build({
       plantillas: [
-        plantilla({ id: 'a', sesiones: enSesiones(3) }),
-        plantilla({ id: 'b', sesiones: enSesiones(1) }),
-        plantilla({ id: 'c', sesiones: enSesiones(2) }),
+        previo({ id: 'a', sesiones: enSesiones(3) }),
+        previo({ id: 'b', sesiones: enSesiones(1) }),
+        previo({ id: 'c', sesiones: enSesiones(2) }),
       ],
     });
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
@@ -190,7 +196,7 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
   });
 
   it('N:M: un formulario ligado a varias sesiones aparece en cada una', async () => {
-    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(3, 2) })] });
+    const { controller } = build({ plantillas: [previo({ sesiones: enSesiones(3, 2) })] });
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
     expect(r.porSesion.map((s: any) => s.numeroSesion)).toEqual([2, 3]);
     expect(r.porSesion.every((s: any) => s.items[0].plantillaId === 'pl-fb')).toBe(true);
@@ -202,8 +208,8 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
     const { controller } = build({
       plantillas: [
         encuesta,
-        plantilla({ id: 'a', sesiones: enSesiones(2, 3) }),
-        plantilla({ id: 'b', sesiones: enSesiones(2) }),
+        previo({ id: 'a', sesiones: enSesiones(2, 3) }),
+        previo({ id: 'b', sesiones: enSesiones(2) }),
         plantilla({ id: 'c' }),
       ],
     });
@@ -211,6 +217,18 @@ describe('GET estudiante/programas/:id/pendientes — agrupación (HU-13)', () =
     expect(r.porSesion.find((s: any) => s.numeroSesion === 2).items).toHaveLength(2);
     expect(r.generales).toHaveLength(2); // encuesta + c
     expect(r.total).toBe(4); // enc, a, b, c — no 5
+  });
+
+  it('encuesta de salida ligada a una sesión que aún no empieza: todavía no es pendiente', async () => {
+    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(3) })] });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.total).toBe(0);
+  });
+
+  it('encuesta de salida ligada a una sesión que ya empezó: es pendiente de esa sesión', async () => {
+    const { controller } = build({ plantillas: [plantilla({ sesiones: enSesiones(1) })] });
+    const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
+    expect(r.porSesion.map((x: any) => x.numeroSesion)).toEqual([1]);
   });
 
   it('un formulario ya enviado no es pendiente', async () => {

@@ -164,6 +164,7 @@ describe('copia por programa conserva videoUrl (HU-09)', () => {
 describe('GET formularios/:plantillaId entrega videoUrl al estudiante (HU-09)', () => {
   function buildEstudiante(videoUrl: string | null) {
     const prisma: any = {
+      sesion: { findMany: vi.fn().mockResolvedValue([]) },
       plantillaFormulario: {
         findUnique: vi.fn().mockResolvedValue({
           id: 'pl1',

@@ -94,8 +94,7 @@
     "retos_col_grupo": "Grupo",
     "retos_col_integrantes": "Integrantes",
     "retos_col_estado": "Status",
-    "retos_col_fecha": "Data de entrega",
-    "quizzes_pendientes": "Para abrir o diário de bordo e o modelo do projeto, primeiro seja aprovado nestes quizzes:"
+    "retos_col_fecha": "Data de entrega"
   },
   "grupo": {
     "title": "Grupo",

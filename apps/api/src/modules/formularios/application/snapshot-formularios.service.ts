@@ -64,6 +64,7 @@ export class SnapshotFormulariosService {
         nombre: true,
         version: true,
         videoUrl: true, // HU-09: el admin edita el video de la copia desde el detalle del programa
+        desbloquea: true, // HU-25 §D: y el recurso que desbloquea un quiz
         createdAt: true,
         snapshotDeId: true,
         snapshotDe: { select: { id: true, updatedAt: true, activa: true } },
@@ -78,6 +79,7 @@ export class SnapshotFormulariosService {
       nombre: s.nombre,
       version: s.version,
       videoUrl: s.videoUrl,
+      desbloquea: s.desbloquea,
       snapshotEn: s.createdAt,
       respuestas: s._count.respuestas,
       // RF-49: el global cambió después de tomar el snapshot → "versión anterior".

@@ -37,6 +37,7 @@
     "seed:dev": "npx tsx scripts/seed-dev.ts",
     "migrate:encuesta-inicio": "npx tsx scripts/migrar-encuesta-inicio-por-programa.ts",
     "migrate:indices-bd": "npx tsx scripts/asegurar-indices-bd.ts",
+    "migrate:quizzes-reto": "npx tsx scripts/vincular-quizzes-reto.ts",
     "db:cleanup-duplicates": "npx tsx prisma/scripts/cleanup-duplicate-users.ts",
     "reset-data": "npx tsx scripts/reset-data.ts",
     "db:sync": "prisma db push --accept-data-loss && npm run seed:diagnostico-inicial && npm run seed:formularios-reto && npm run seed:formularios-flujo && npm run seed:dev",

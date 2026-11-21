@@ -59,6 +59,7 @@ const CAMPOS = [
 
 function build(existente: any = null) {
   const prisma = {
+    sesion: { findMany: vi.fn().mockResolvedValue([]) },
     plantillaFormulario: { findUnique: vi.fn().mockResolvedValue(QUIZ) },
     campoFormulario: { findMany: vi.fn().mockResolvedValue(CAMPOS) },
     respuestaFormulario: {

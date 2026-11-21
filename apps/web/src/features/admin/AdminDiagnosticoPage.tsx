@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { VideoGuiaEditor } from './VideoGuiaEditor';
+import { QuizDesbloqueaEditor } from './QuizDesbloqueaEditor';
 import { BarrasDimensiones } from '../facilitador/ResultadosPage';
 import { PageHeader, Breadcrumb, Button, StatusBadge, DataTable, Loading, Alert, InfoTooltip } from '../../components/ui';
 import type { DataTableColumn } from '../../components/ui';
@@ -68,6 +69,7 @@ interface SnapshotEstado {
   nombre: string;
   version: number;
   videoUrl: string | null; // HU-09
+  desbloquea: string | null; // HU-25 §D: solo quizzes
   snapshotEn: string;
   respuestas: number;
   desactualizado: boolean;
@@ -269,6 +271,16 @@ export function AdminDiagnosticoPage() {
                   videoUrl={s.videoUrl}
                   onSaved={videoUrl => setSnapshots(prev => prev.map(x => (x.id === s.id ? { ...x, videoUrl } : x)))}
                 />
+                {/* HU-25 §D: el recurso que abre el quiz también se ajusta por programa. */}
+                {s.tipoFormulario === 'quiz' && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <QuizDesbloqueaEditor
+                      plantillaId={s.id}
+                      desbloquea={s.desbloquea}
+                      onSaved={desbloquea => setSnapshots(prev => prev.map(x => (x.id === s.id ? { ...x, desbloquea } : x)))}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           ))}

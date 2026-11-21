@@ -36,9 +36,23 @@ export interface FormularioFaltante {
 
 // HU-25 §D: recurso del programa bloqueado para el estudiante. El servidor es la autoridad.
 export interface Bloqueo {
-  recurso: 'formularios' | 'jornada' | 'plantillas_grupo' | 'sesion';
+  recurso: 'formularios' | 'jornada' | 'bitacora' | 'plantilla_proyecto' | 'sesion';
   sesionId?: string;
   faltan: FormularioFaltante[];
+}
+
+// HU-25 §D: quizzes que le faltan al estudiante para abrir cada recurso del reto. Cada quiz
+// desbloquea UN recurso (bitácora o plantilla del proyecto); la presentación final no depende de ellos.
+export interface QuizzesPendientesReto {
+  bitacora: FormularioFaltante[];
+  plantilla_proyecto: FormularioFaltante[];
+}
+
+export function quizzesPendientesReto(bloqueos: Bloqueo[] | undefined): QuizzesPendientesReto {
+  return {
+    bitacora: bloqueoDe(bloqueos, 'bitacora')?.faltan ?? [],
+    plantilla_proyecto: bloqueoDe(bloqueos, 'plantilla_proyecto')?.faltan ?? [],
+  };
 }
 
 export interface PendientesAgrupados {

@@ -21,10 +21,11 @@ const en = (dias: number) => new Date(Date.now() + dias * DIA);
 
 const enviada = (sesionId: string | null = null) => ({ estado: 'submitted', sesionId });
 
-type PlantillaRow = { id: string; tipoFormulario: string; respuestas: { estado: string; sesionId: string | null }[] };
+type PlantillaRow = { id: string; tipoFormulario: string; desbloquea?: string | null; respuestas: { estado: string; sesionId: string | null }[] };
 type SesionRow = { id: string; numeroSesion: number; tipo: string; fechaProgramada: Date; plantillaIds?: string[] };
 
 const pl = (id: string, tipoFormulario: string, respuestas: PlantillaRow['respuestas'] = []): PlantillaRow => ({ id, tipoFormulario, respuestas });
+const quiz = (id: string, desbloquea: string | null, respuestas: PlantillaRow['respuestas'] = []): PlantillaRow => ({ id, tipoFormulario: 'quiz', desbloquea, respuestas });
 
 /** Respuestas de prisma.sesion.findMany del cargador del flujo (select con `formularios`). */
 const sesionesFlujo = (sesiones: SesionRow[]) =>
@@ -324,30 +325,37 @@ function buildGrupo(flujo: PlantillaRow[]) {
   return { controller, prisma };
 }
 
-describe('plantillas_grupo — bitácora y plantilla exigen TODOS los quizzes aprobados por el actor', () => {
+describe('bitácora y plantilla del proyecto — cada una exige SUS quizzes aprobados por el actor', () => {
   const ini = pl('ini', 'diagnostico_inicial', [enviada()]);
+  const draft = [{ estado: 'draft', sesionId: null }];
 
-  it('bloqueado con un quiz sin aprobar: GET y draft de bitácora y plantilla', async () => {
-    const { controller, prisma } = buildGrupo([ini, pl('q1', 'quiz', [enviada()]), pl('q2', 'quiz', [{ estado: 'draft', sesionId: null }])]);
+  it('quiz de la bitácora aprobado y el de la plantilla no: abre la bitácora, bloquea la plantilla', async () => {
+    const { controller, prisma } = buildGrupo([ini, quiz('qb', 'bitacora', [enviada()]), quiz('qp', 'plantilla_proyecto', draft)]);
+    await expect(controller.getBitacora('g1', ESTUDIANTE)).resolves.toMatchObject({ tipoFormulario: 'bitacora' });
+    await expect(controller.saveBitacoraDraft('g1', { datos: {} }, ESTUDIANTE)).resolves.toBeDefined();
     for (const llamar of [
-      () => controller.getBitacora('g1', ESTUDIANTE),
-      () => controller.saveBitacoraDraft('g1', { datos: {} }, ESTUDIANTE),
       () => controller.getPlantillaProyecto('g1', ESTUDIANTE),
       () => controller.savePlantillaProyectoDraft('g1', { datos: {} }, ESTUDIANTE),
     ]) {
-      await expect(llamar()).rejects.toMatchObject({ code: 'FORMULARIO_REQUERIDO_PENDIENTE', details: { plantillaIds: ['q2'] } });
+      await expect(llamar()).rejects.toMatchObject({ code: 'FORMULARIO_REQUERIDO_PENDIENTE', details: { plantillaIds: ['qp'] } });
     }
-    expect(prisma.respuestaFormulario.create).not.toHaveBeenCalled();
+    expect(prisma.respuestaFormulario.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('quiz de la bitácora sin aprobar: bloquea la bitácora', async () => {
+    const { controller } = buildGrupo([ini, quiz('qb', 'bitacora', draft), quiz('qp', 'plantilla_proyecto', [enviada()])]);
+    await expect(controller.getBitacora('g1', ESTUDIANTE)).rejects.toMatchObject({ code: 'FORMULARIO_REQUERIDO_PENDIENTE', details: { plantillaIds: ['qb'] } });
+    await expect(controller.getPlantillaProyecto('g1', ESTUDIANTE)).resolves.toBeDefined();
   });
 
   it('se evalúa por el ACTOR: las respuestas que cuentan son las suyas', async () => {
-    const { controller, prisma } = buildGrupo([ini, pl('q1', 'quiz', [enviada()])]);
+    const { controller, prisma } = buildGrupo([ini, quiz('q1', 'bitacora', [enviada()])]);
     await controller.getBitacora('g1', ESTUDIANTE);
     expect(prisma.plantillaFormulario.findMany.mock.calls[0][0].select.respuestas.where).toEqual({ usuarioRespondienteId: 'e1' });
   });
 
   it('permitido con todos los quizzes aprobados', async () => {
-    const { controller } = buildGrupo([ini, pl('q1', 'quiz', [enviada()]), pl('q2', 'quiz', [enviada()])]);
+    const { controller } = buildGrupo([ini, quiz('q1', 'bitacora', [enviada()]), quiz('q2', 'plantilla_proyecto', [enviada()])]);
     await expect(controller.getBitacora('g1', ESTUDIANTE)).resolves.toMatchObject({ tipoFormulario: 'bitacora' });
     await expect(controller.savePlantillaProyectoDraft('g1', { datos: {} }, ESTUDIANTE)).resolves.toBeDefined();
   });
@@ -372,11 +380,12 @@ describe('GET estudiante/programas/:id/pendientes — bloqueos y pendientes bloq
     return new ActorSesionesController(prisma as any, scope as any, {} as any, service);
   }
 
-  const pendiente = (id: string, tipoFormulario: string) => ({
+  const pendiente = (id: string, tipoFormulario: string, desbloquea: string | null = null) => ({
     id,
     nombre: id,
     programaId: 'p1',
     tipoFormulario,
+    desbloquea,
     sesiones: [],
     programa: { id: 'p1', nombre: 'P' },
     respuestas: [],
@@ -384,13 +393,13 @@ describe('GET estudiante/programas/:id/pendientes — bloqueos y pendientes bloq
 
   it('devuelve los bloqueos del programa y marca como bloqueantes los pendientes que gatean algo', async () => {
     const controller = build(
-      [pl('ini', 'diagnostico_inicial'), pl('q1', 'quiz'), pl('reto', 'reto_ia')],
-      [pendiente('ini', 'diagnostico_inicial'), pendiente('q1', 'quiz'), pendiente('reto', 'reto_ia')],
+      [pl('ini', 'diagnostico_inicial'), quiz('q1', 'bitacora'), quiz('q2', null), pl('reto', 'reto_ia')],
+      [pendiente('ini', 'diagnostico_inicial'), pendiente('q1', 'quiz', 'bitacora'), pendiente('q2', 'quiz'), pendiente('reto', 'reto_ia')],
     );
     const r = await controller.pendientesPrograma('p1', ESTUDIANTE);
-    expect(r.bloqueos.map((b) => b.recurso)).toEqual(['formularios', 'plantillas_grupo']);
+    expect(r.bloqueos.map((b) => b.recurso)).toEqual(['formularios', 'bitacora']);
     const porId = Object.fromEntries(r.generales.map((p) => [p.plantillaId, p.bloqueante]));
-    expect(porId).toEqual({ ini: true, q1: true, reto: false });
+    expect(porId).toEqual({ ini: true, q1: true, q2: false, reto: false });
   });
 
   it('sin nada pendiente → bloqueos vacío', async () => {

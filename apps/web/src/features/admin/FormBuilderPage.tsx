@@ -6,6 +6,7 @@ import { ConfirmModal } from '../../components/ConfirmModal';
 import { toast } from '../../components/toast-store';
 import { fetchWithErrorMapping, translateError } from '../../shared/api/fetchWithErrorMapping';
 import { VideoGuiaEditor } from './VideoGuiaEditor';
+import { QuizDesbloqueaEditor } from './QuizDesbloqueaEditor';
 // HU-25 §A: catálogo compartido (incluye descubrimiento, quiz, reto_ia y satisfaccion).
 import { TIPOS_FORMULARIO } from './tiposFormulario';
 // HU-25 §B: preguntas de quiz con respuesta correcta.
@@ -30,6 +31,7 @@ interface Plantilla {
   nombre: string;
   descripcion: string | null;
   videoUrl: string | null; // HU-09
+  desbloquea: string | null; // HU-25 §D: solo quizzes
   version: number;
   activa: boolean;
   _count: { campos: number; respuestas: number };
@@ -416,6 +418,25 @@ export function FormBuilderPage() {
               onSaved={videoUrl => {
                 setSelected(prev => (prev ? { ...prev, videoUrl } : prev));
                 setPlantillas(prev => prev.map(p => (p.id === selected.id ? { ...p, videoUrl } : p)));
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* HU-25 §D: qué recurso del grupo abre el quiz al aprobarlo. Editable también con respuestas. */}
+      {selected?.tipoFormulario === 'quiz' && (
+        <div className="section-card home-panel" style={{ marginTop: 'var(--space-5)' }}>
+          <div className="section-card-header">
+            <span className="section-card-title">{t('formularios:builder.desbloquea_titulo')} — {selected.nombre}</span>
+          </div>
+          <div className="section-card-body">
+            <QuizDesbloqueaEditor
+              plantillaId={selected.id}
+              desbloquea={selected.desbloquea ?? null}
+              onSaved={desbloquea => {
+                setSelected(prev => (prev ? { ...prev, desbloquea } : prev));
+                setPlantillas(prev => prev.map(p => (p.id === selected.id ? { ...p, desbloquea } : p)));
               }}
             />
           </div>

@@ -46,6 +46,7 @@ describe('derivarConfigPublica (RNF-04)', () => {
 describe('GET /formularios/:id — respuesta del estudiante (RNF-04/RN-02)', () => {
   it('no serializa configJson ni score en ningún campo; sí configPublica', async () => {
     const prisma = {
+      sesion: { findMany: vi.fn().mockResolvedValue([]) },
       plantillaFormulario: {
         findUnique: vi.fn().mockResolvedValue({
           id: 'pl1',

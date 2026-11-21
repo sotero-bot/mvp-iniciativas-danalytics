@@ -17,8 +17,19 @@ export type RecursoFlujo =
   | 'sesion_entendimiento'
   | 'jornada'
   | 'siguiente_sesion'
-  | 'plantillas_grupo'
+  | 'quizzes_reto'
   | 'certificado';
+
+/**
+ * Recursos grupales del reto que se desbloquean con quizzes. Cada quiz dice cuál desbloquea en
+ * `PlantillaFormulario.desbloquea`; un quiz sin vínculo no bloquea nada.
+ */
+export const RECURSOS_QUIZ = ['bitacora', 'plantilla_proyecto'] as const satisfies readonly TipoFormulario[];
+export type RecursoQuiz = (typeof RECURSOS_QUIZ)[number];
+
+export function esRecursoQuiz(v: unknown): v is RecursoQuiz {
+  return typeof v === 'string' && (RECURSOS_QUIZ as readonly string[]).includes(v);
+}
 
 export const REQUISITOS: Record<RecursoFlujo, readonly TipoFormulario[]> = {
   // 1: sin la encuesta de ingreso no se responde ningún otro formulario ni se ve una sesión.
@@ -29,8 +40,9 @@ export const REQUISITOS: Record<RecursoFlujo, readonly TipoFormulario[]> = {
   jornada: ['diagnostico_inicial', 'descubrimiento'],
   // Jornada (con sesionId) del entrenamiento anterior → acceso a la sesión N; la propia → material de N.
   siguiente_sesion: ['feedback'],
-  // Decisión 5: TODOS los quizzes del programa aprobados por ESE integrante.
-  plantillas_grupo: ['quiz'],
+  // Decisión 5 (ajustada 2026-11-20): bitácora y plantilla del proyecto exigen, cada una, los
+  // quizzes del programa vinculados a ELLA (`desbloquea`), aprobados por ESE integrante.
+  quizzes_reto: ['quiz'],
   // + entregaCompleta del grupo (ver elegibleCertificado).
   certificado: ['diagnostico_final', 'satisfaccion'],
   // material_post_reto (['reto_ia']) espera la decisión abierta 1 de HU-25: aún no se aplica.
@@ -45,20 +57,28 @@ export const TIPOS_BLOQUEANTES: ReadonlySet<TipoFormulario> = new Set<TipoFormul
   ...REQUISITOS.sesion_entendimiento,
   ...REQUISITOS.jornada,
   ...REQUISITOS.siguiente_sesion,
-  ...REQUISITOS.plantillas_grupo,
+  ...REQUISITOS.quizzes_reto,
 ]);
+
+/** ¿Este formulario gatea algo? Un quiz solo si está vinculado a un recurso (`desbloquea`). */
+export function esBloqueante(p: { tipoFormulario: TipoFormulario; desbloquea?: TipoFormulario | null }): boolean {
+  if (p.tipoFormulario === 'quiz') return esRecursoQuiz(p.desbloquea);
+  return TIPOS_BLOQUEANTES.has(p.tipoFormulario);
+}
 
 /** Recursos que se pueden comprobar con `ActorScopeService.assertRequisitosCumplidos`. */
 export type RecursoBloqueable =
   | 'formularios' // GET/draft/submit de cualquier formulario que no sea diagnostico_inicial
   | 'jornada' // GET/draft/submit de la jornada de una sesión (sesionId)
-  | 'plantillas_grupo' // bitácora y plantilla del proyecto
+  | RecursoQuiz // bitácora / plantilla del proyecto: sus quizzes vinculados
   | 'sesion' // acceso a una sesión: ingreso + entendimiento + cadena de entrenamiento
   | 'material_sesion'; // material/URLs de una sesión: acceso + su propia jornada
 
 export interface PlantillaFlujo {
   id: string;
   tipoFormulario: TipoFormulario;
+  /** Solo quizzes: recurso que desbloquea (`bitacora` | `plantilla_proyecto`) o null. */
+  desbloquea?: TipoFormulario | null;
   /** Respuestas DEL ESTUDIANTE a esta plantilla. */
   respuestas: { estado: string; sesionId: string | null }[];
 }
@@ -86,7 +106,7 @@ export interface FormularioFaltante {
 }
 
 export interface BloqueoRecurso {
-  recurso: 'formularios' | 'jornada' | 'plantillas_grupo' | 'sesion';
+  recurso: 'formularios' | 'jornada' | RecursoQuiz | 'sesion';
   /** Solo en `sesion`: la sesión cuyo material/acceso está bloqueado. */
   sesionId?: string;
   faltan: FormularioFaltante[];
@@ -113,6 +133,39 @@ export function faltanTipos(flujo: FlujoEstudiante, tipos: readonly TipoFormular
     .filter((p) => tipos.includes(p.tipoFormulario) && !RECURRENTES.has(p.tipoFormulario))
     .filter((p) => !enviada(p.respuestas))
     .map((p) => ({ plantillaId: p.id, tipoFormulario: p.tipoFormulario, sesionId: null }));
+}
+
+/**
+ * Tipos que se piden ANTES de la sesión porque la desbloquean (ingreso, descubrimiento): se
+ * responden sin esperar a que empiece aunque estén ligados a ella.
+ */
+const PREVIOS_A_SESION: ReadonlySet<TipoFormulario> = new Set<TipoFormulario>([
+  ...REQUISITOS.formularios,
+  ...REQUISITOS.sesion_entendimiento,
+]);
+
+/**
+ * Un formulario de UNA respuesta ligado a sesiones (p. ej. encuesta de salida o de satisfacción
+ * en la sesión de cierre) se abre cuando empieza la PRIMERA de ellas, igual que la jornada se
+ * abre con su sesión. Devuelve esa sesión mientras no haya empezado; null si ya se puede
+ * responder (o si el formulario no espera a ninguna sesión).
+ */
+export function sesionQueAbre<S extends { fechaProgramada: Date }>(
+  tipo: TipoFormulario,
+  sesiones: readonly S[],
+  now: number,
+): S | null {
+  if (RECURRENTES.has(tipo) || PREVIOS_A_SESION.has(tipo) || sesiones.length === 0) return null;
+  const primera = sesiones.reduce((a, b) => (b.fechaProgramada.getTime() < a.fechaProgramada.getTime() ? b : a));
+  return primera.fechaProgramada.getTime() > now ? primera : null;
+}
+
+/** Quizzes del programa vinculados a `recurso` sin aprobar (respuesta enviada). */
+export function faltanQuizzesDe(flujo: FlujoEstudiante, recurso: RecursoQuiz): FormularioFaltante[] {
+  return faltanTipos(
+    { ...flujo, plantillas: flujo.plantillas.filter((p) => p.desbloquea === recurso) },
+    REQUISITOS.quizzes_reto,
+  );
 }
 
 /**
@@ -178,8 +231,9 @@ export function faltanRecurso(
       const primera = ligadas.reduce((a, b) => (b.numeroSesion < a.numeroSesion ? b : a));
       return unicos([...base, ...bloqueoSesion(flujo, primera.id, now).acceso]);
     }
-    case 'plantillas_grupo':
-      return faltanTipos(flujo, REQUISITOS.plantillas_grupo);
+    case 'bitacora':
+    case 'plantilla_proyecto':
+      return faltanQuizzesDe(flujo, recurso);
     case 'jornada':
       // Además de ingreso + descubrimiento, no se evalúa la jornada de una sesión a la que el
       // estudiante aún no tiene acceso (la cadena exige primero la del entrenamiento anterior).
@@ -205,7 +259,7 @@ export function bloqueosPrograma(flujo: FlujoEstudiante, now: number): BloqueoRe
   if (flujo.plantillas.some((p) => RECURRENTES.has(p.tipoFormulario))) {
     add({ recurso: 'jornada', faltan: faltanTipos(flujo, REQUISITOS.jornada) });
   }
-  add({ recurso: 'plantillas_grupo', faltan: faltanRecurso(flujo, 'plantillas_grupo', {}, now) });
+  for (const recurso of RECURSOS_QUIZ) add({ recurso, faltan: faltanQuizzesDe(flujo, recurso) });
   for (const s of [...flujo.sesiones].sort((a, b) => a.numeroSesion - b.numeroSesion)) {
     add({ recurso: 'sesion', sesionId: s.id, faltan: bloqueoSesion(flujo, s.id, now).material });
   }

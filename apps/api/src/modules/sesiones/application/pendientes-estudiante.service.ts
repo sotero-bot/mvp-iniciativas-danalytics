@@ -5,7 +5,7 @@ import { ActorScopeService } from '../../auth/scoping/actor-scope.service';
 import type { AuthUser } from '../../auth/guards';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../../formularios/application/encuesta-inicio';
 import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../../formularios/application/tipos-formulario';
-import { TIPOS_BLOQUEANTES, bloqueosPrograma, type BloqueoRecurso } from '../../../shared/catalogos/flujo-formularios';
+import { esBloqueante, sesionQueAbre, bloqueosPrograma, type BloqueoRecurso } from '../../../shared/catalogos/flujo-formularios';
 
 // Pendientes ITEMIZADOS y atribuidos a su programa (la encuesta de inicio también es
 // por programa) para que el frontend enlace a la acción real de cada uno, no a un listado
@@ -88,6 +88,7 @@ export class PendientesEstudianteService {
           nombre: true,
           programaId: true,
           tipoFormulario: true,
+          desbloquea: true,
           sesiones: {
             select: { sesion: { select: { id: true, numeroSesion: true, titulo: true, fechaProgramada: true } } },
           },
@@ -168,7 +169,7 @@ export class PendientesEstudianteService {
         programaId: pl.programaId,
         programaNombre: pl.programa?.nombre ?? null,
         nombre: pl.nombre,
-        bloqueante: TIPOS_BLOQUEANTES.has(pl.tipoFormulario),
+        bloqueante: esBloqueante(pl),
       };
       const sesiones = pl.sesiones.map((v) => v.sesion).sort((a, b) => a.numeroSesion - b.numeroSesion);
       if (esRecurrentePorSesion(pl.tipoFormulario)) {
@@ -178,6 +179,9 @@ export class PendientesEstudianteService {
           pendientes.push({ ...base, sesionId: ses.id, sesiones: [sinId(ses)] });
         }
       } else if (!enviado(pl.respuestas)) {
+        // Ligado a una sesión que aún no empieza (p. ej. encuestas de cierre): todavía no se puede
+        // responder, así que no es un pendiente (igual que la jornada de una sesión futura).
+        if (sesionQueAbre(pl.tipoFormulario, sesiones, ahora)) continue;
         pendientes.push({ ...base, sesionId: null, sesiones: sesiones.map(sinId) });
       }
     }

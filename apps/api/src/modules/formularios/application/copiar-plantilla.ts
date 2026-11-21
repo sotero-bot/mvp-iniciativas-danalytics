@@ -26,6 +26,7 @@ export async function copiarPlantilla(
       nombre: global.nombre,
       descripcion: global.descripcion,
       videoUrl: global.videoUrl, // HU-09: el video guía viaja con la copia por programa
+      desbloquea: global.desbloquea, // HU-25 §D: el quiz sigue desbloqueando el mismo recurso
       version: global.version,
       activa: true,
       snapshotDeId: global.id,

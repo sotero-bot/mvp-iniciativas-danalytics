@@ -96,6 +96,7 @@ describe('derivarConfigPublica nunca filtra "correcta" (RNF-04, HU-25 §B)', () 
 
   it('GET formularios/:id de un quiz: lo que recibe el estudiante no menciona la respuesta correcta', async () => {
     const prisma = {
+      sesion: { findMany: vi.fn().mockResolvedValue([]) },
       plantillaFormulario: {
         findUnique: vi.fn().mockResolvedValue({
           id: 'qz1',

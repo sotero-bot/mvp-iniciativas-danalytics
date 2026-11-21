@@ -18,6 +18,7 @@ import { calificarQuiz } from '../application/calificar-quiz';
 import { formatearModelos, sustituirModelos, sustituirModelosEnCampo } from '../application/sustituir-modelos';
 import { ESTADOS_CON_ENCUESTA_INICIO } from '../application/encuesta-inicio';
 import { TIPOS_INDIVIDUALES, esRecurrentePorSesion } from '../application/tipos-formulario';
+import { sesionQueAbre } from '../../../shared/catalogos/flujo-formularios';
 
 // Fase 2: formularios individuales (usuarioRespondienteId). Los grupales
 // (bitacora / plantilla_proyecto) llegan con la Fase 3 vía recursos de grupo.
@@ -116,6 +117,8 @@ export class EstudianteFormulariosController {
           estado: recurrente ? estadoDe(p.respuestas.find(r => r.sesionId === sesion.id)) : estadoUnico,
         }))
         .sort((a, b) => a.numeroSesion - b.numeroSesion);
+      // De UNA respuesta ligado a sesiones: se abre al empezar la primera (null = ya se responde).
+      const espera = sesionQueAbre(p.tipoFormulario, sesiones, ahora);
       return {
         id: p.id,
         programaId: p.programaId,
@@ -126,6 +129,7 @@ export class EstudianteFormulariosController {
         recurrente,
         estado: recurrente ? estadoRecurrente(sesiones) : estadoUnico,
         enviadoEn: respuesta?.enviadoEn ?? null,
+        disponibleDesde: espera?.fechaProgramada ?? null,
         sesiones,
       };
     });
@@ -144,6 +148,8 @@ export class EstudianteFormulariosController {
     // §C: la jornada de una sesión que aún no empieza se puede VER (deshabilitada), no responder.
     const sesion = await this.resolverSesion(plantilla, sesionIdParam, { permitirNoIniciada: true });
     await this.assertFlujo(plantilla, actor, sesion?.id ?? null);
+    // Formulario de una respuesta ligado a una sesión que aún no empieza: se VE deshabilitado.
+    const espera = sesion ? null : await this.sesionQueLoAbre(plantilla);
 
     const campos = await this.prisma.campoFormulario.findMany({
       where: { plantillaId },
@@ -178,6 +184,8 @@ export class EstudianteFormulariosController {
       videoUrl: plantilla.videoUrl, // HU-09: video guía (no se traduce por idioma)
       // HU-25 §C: sesión a la que corresponde la respuesta (solo formularios recurrentes).
       // `iniciada: false` → la web lo muestra deshabilitado hasta `fechaProgramada`.
+      // En uno de UNA respuesta ligado a sesiones, mientras la primera no empiece, llega esa sesión
+      // con `iniciada: false` (la respuesta sigue siendo sin sesión).
       sesion: sesion
         ? {
             id: sesion.id,
@@ -186,7 +194,9 @@ export class EstudianteFormulariosController {
             fechaProgramada: sesion.fechaProgramada,
             iniciada: sesion.iniciada,
           }
-        : null,
+        : espera
+          ? { ...espera, iniciada: false }
+          : null,
       campos: campos.map(({ configJson, ...campo }) => {
         const ct = campoOverlay[campo.id] ?? {};
         return sustituirModelosEnCampo(
@@ -217,6 +227,7 @@ export class EstudianteFormulariosController {
     const plantilla = await this.assertRespondible(plantillaId, actor);
     const sesionId = (await this.resolverSesion(plantilla, sesionIdParam))?.id ?? null;
     await this.assertFlujo(plantilla, actor, sesionId);
+    await this.assertAbierto(plantilla);
     const datos = (body?.datos ?? {}) as Prisma.InputJsonValue;
 
     const existente = await this.prisma.respuestaFormulario.findFirst({
@@ -273,6 +284,7 @@ export class EstudianteFormulariosController {
     const plantilla = await this.assertRespondible(plantillaId, actor);
     const sesionId = (await this.resolverSesion(plantilla, sesionIdParam))?.id ?? null;
     await this.assertFlujo(plantilla, actor, sesionId);
+    await this.assertAbierto(plantilla);
 
     const existente = await this.prisma.respuestaFormulario.findFirst({
       where: { plantillaId, usuarioRespondienteId: actor.sub, sesionId },
@@ -381,6 +393,25 @@ export class EstudianteFormulariosController {
       select: { modelosIa: true },
     });
     return programa ? formatearModelos(programa.modelosIa, locale) : null;
+  }
+
+  // Formulario de UNA respuesta ligado a sesiones (encuesta de salida, satisfacción…): se abre
+  // cuando empieza la primera sesión ligada (`sesionQueAbre`). Devuelve esa sesión mientras no
+  // haya empezado; null si ya se puede responder.
+  private async sesionQueLoAbre(
+    plantilla: { id: string; programaId: string | null; tipoFormulario: TipoFormulario },
+  ): Promise<{ id: string; numeroSesion: number; titulo: string; fechaProgramada: Date } | null> {
+    if (esRecurrentePorSesion(plantilla.tipoFormulario) || !plantilla.programaId) return null;
+    const sesiones = await this.prisma.sesion.findMany({
+      where: { programaId: plantilla.programaId, formularios: { some: { plantillaId: plantilla.id } } },
+      select: { id: true, numeroSesion: true, titulo: true, fechaProgramada: true },
+    });
+    return sesionQueAbre(plantilla.tipoFormulario, sesiones, Date.now());
+  }
+
+  // Draft/submit de un formulario cuya sesión aún no empieza → SESION_FUTURA.
+  private async assertAbierto(plantilla: { id: string; programaId: string | null; tipoFormulario: TipoFormulario }): Promise<void> {
+    if (await this.sesionQueLoAbre(plantilla)) throw new AppError('SESION_FUTURA');
   }
 
   // HU-25 §C: sesión de la respuesta. Para un tipo recurrente (jornada) es obligatoria: debe ser

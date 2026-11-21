@@ -94,8 +94,7 @@
     "retos_col_grupo": "Grupo",
     "retos_col_integrantes": "Integrantes",
     "retos_col_estado": "Estado",
-    "retos_col_fecha": "Fecha de entrega",
-    "quizzes_pendientes": "Para abrir la bitácora y la plantilla del proyecto, aprueba primero estos quizzes:"
+    "retos_col_fecha": "Fecha de entrega"
   },
   "grupo": {
     "title": "Grupo",

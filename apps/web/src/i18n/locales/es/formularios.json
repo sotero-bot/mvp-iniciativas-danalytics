@@ -78,7 +78,8 @@
       "campo_saved": "Campo guardado",
       "campo_deleted": "Campo eliminado",
       "reordered": "Orden actualizado",
-      "video_guardado": "Video guardado."
+      "video_guardado": "Video guardado.",
+      "desbloquea_guardado": "Recurso del quiz guardado."
     },
     "list_title": "Plantillas",
     "video_url": "Video guía (URL de YouTube)",
@@ -88,6 +89,11 @@
     "video_guardar": "Guardar video",
     "video_quitar_hint": "Déjalo vacío para quitar el video.",
     "video_editable_hint": "El video se puede cambiar aunque el formulario ya tenga respuestas.",
+    "desbloquea_titulo": "Recurso que desbloquea",
+    "desbloquea_label": "Al aprobarlo, el estudiante puede abrir",
+    "desbloquea_hint": "Mientras no apruebe este quiz, ese recurso de su grupo queda bloqueado para él. Se puede cambiar aunque el quiz ya tenga respuestas.",
+    "desbloquea_ninguno": "Nada (no bloquea ningún recurso)",
+    "desbloquea_guardar": "Guardar recurso",
     "respuesta_correcta": "Respuesta correcta",
     "quiz": {
       "opciones": "Opciones de respuesta",
@@ -146,6 +152,7 @@
     "abrir": "Abrir",
     "estado_sin_iniciar": "Sin iniciar",
     "bitacora_bloqueada": "Aún no habilitada",
+    "requiere_quiz": "Aprueba primero su quiz",
     "estado_en_progreso": "En progreso",
     "estado_entregado": "Entregado",
     "guardar": "Guardar cambios",

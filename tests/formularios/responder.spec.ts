@@ -31,6 +31,7 @@ const CAMPOS = [
 
 function buildController(overrides: Record<string, any> = {}) {
   const prisma = {
+    sesion: { findMany: vi.fn().mockResolvedValue([]) },
     plantillaFormulario: {
       findUnique: vi.fn().mockResolvedValue(PLANTILLA),
       findMany: vi.fn().mockResolvedValue([]),

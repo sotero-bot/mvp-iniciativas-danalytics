@@ -40,7 +40,7 @@ function build(opts: { plantilla?: any; sesion?: any; existente?: any } = {}) {
   const prisma = {
     plantillaFormulario: { findUnique: vi.fn().mockResolvedValue(opts.plantilla ?? JORNADA), findMany: vi.fn() },
     campoFormulario: { findMany: vi.fn().mockResolvedValue(CAMPOS) },
-    sesion: { findFirst: vi.fn().mockResolvedValue(opts.sesion === undefined ? SESION : opts.sesion) },
+    sesion: { findFirst: vi.fn().mockResolvedValue(opts.sesion === undefined ? SESION : opts.sesion), findMany: vi.fn().mockResolvedValue([]) },
     respuestaFormulario: {
       findFirst: vi.fn().mockResolvedValue(opts.existente ?? null),
       create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve(data)),
@@ -236,5 +236,56 @@ describe('GET formularios/disponibles — estado por sesión de la jornada', () 
     ]);
     const [fb]: any[] = await controller.disponibles(ACTOR);
     expect(fb.estado).toBe('enviado');
+  });
+});
+
+describe('formulario de UNA respuesta ligado a una sesión: se abre cuando empieza esa sesión', () => {
+  const SALIDA = { ...JORNADA, id: 'df1', tipoFormulario: 'diagnostico_final', nombre: 'Encuesta de salida' };
+  const SESION_7 = { id: 's7', numeroSesion: 7, titulo: 'Cierre', fechaProgramada: futuro };
+
+  function conSesiones(sesiones: any[]) {
+    const r = build({ plantilla: SALIDA });
+    r.prisma.sesion.findMany.mockResolvedValue(sesiones);
+    return r;
+  }
+
+  it('sesión futura: GET lo devuelve deshabilitado (iniciada: false) y la respuesta sigue siendo sin sesión', async () => {
+    const { controller, prisma } = conSesiones([SESION_7]);
+    const r: any = await controller.getFormulario('df1', ACTOR);
+    expect(r.sesion).toEqual({ ...SESION_7, iniciada: false });
+    expect(prisma.respuestaFormulario.findFirst.mock.calls[0][0].where.sesionId).toBeNull();
+  });
+
+  it('sesión futura: draft y submit → SESION_FUTURA sin tocar respuestas', async () => {
+    const { controller, prisma } = conSesiones([SESION_7]);
+    await expect(controller.saveDraft('df1', { datos: {} }, ACTOR)).rejects.toMatchObject({ code: 'SESION_FUTURA' });
+    await expect(controller.submit('df1', { datos: {} }, ACTOR)).rejects.toMatchObject({ code: 'SESION_FUTURA' });
+    expect(prisma.respuestaFormulario.create).not.toHaveBeenCalled();
+  });
+
+  it('sesión ya iniciada: se responde normalmente', async () => {
+    const { controller, prisma } = conSesiones([{ ...SESION_7, fechaProgramada: pasado }]);
+    const r: any = await controller.getFormulario('df1', ACTOR);
+    expect(r.sesion).toBeNull();
+    await controller.saveDraft('df1', { datos: {} }, ACTOR);
+    expect(prisma.respuestaFormulario.create).toHaveBeenCalled();
+  });
+
+  it('disponibles: disponibleDesde = fecha de la sesión mientras no empiece; null si ya empezó', async () => {
+    const { controller, prisma } = build();
+    const fila = (fecha: Date) => ({
+      id: 'df1',
+      programaId: 'prog1',
+      programa: null,
+      tipoFormulario: 'diagnostico_final',
+      nombre: 'Salida',
+      descripcion: null,
+      sesiones: [{ sesion: { ...SESION_7, fechaProgramada: fecha } }],
+      respuestas: [],
+    });
+    prisma.plantillaFormulario.findMany.mockResolvedValue([fila(futuro)]);
+    expect(((await controller.disponibles(ACTOR)) as any[])[0].disponibleDesde).toEqual(futuro);
+    prisma.plantillaFormulario.findMany.mockResolvedValue([fila(pasado)]);
+    expect(((await controller.disponibles(ACTOR)) as any[])[0].disponibleDesde).toBeNull();
   });
 });

@@ -110,6 +110,7 @@ function build(plantilla: Record<string, unknown>, programaFindUnique: ReturnTyp
     // HU-25 §C: la jornada (feedback) se abre con la sesión (ya iniciada) a la que corresponde.
     sesion: {
       findFirst: vi.fn().mockResolvedValue({ id: 's1', numeroSesion: 1, titulo: 'S1', fechaProgramada: new Date(0) }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
   };
   const scope = { assertProgramaAccessible: vi.fn().mockResolvedValue(undefined), assertRequisitosCumplidos: vi.fn().mockResolvedValue(undefined), cargarFlujo: vi.fn().mockResolvedValue(null) };

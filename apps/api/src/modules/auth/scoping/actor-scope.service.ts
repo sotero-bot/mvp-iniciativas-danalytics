@@ -141,6 +141,7 @@ export class ActorScopeService {
         select: {
           id: true,
           tipoFormulario: true,
+          desbloquea: true,
           respuestas: { where: { usuarioRespondienteId: actor.sub }, select: { estado: true, sesionId: true } },
         },
       }),

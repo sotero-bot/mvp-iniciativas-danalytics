@@ -8,6 +8,8 @@ import {
   REQUISITOS,
   TIPOS_BLOQUEANTES,
   bloqueoSesion,
+  esBloqueante,
+  sesionQueAbre,
   bloqueosPrograma,
   elegibleCertificado,
   faltanRecurso,
@@ -27,6 +29,11 @@ function pl(id: string, tipoFormulario: PlantillaFlujo['tipoFormulario'], respue
   return { id, tipoFormulario, respuestas };
 }
 
+/** Quiz vinculado al recurso que desbloquea (`PlantillaFormulario.desbloquea`). */
+function quiz(id: string, desbloquea: 'bitacora' | 'plantilla_proyecto' | null, respuestas: PlantillaFlujo['respuestas'] = []): PlantillaFlujo {
+  return { id, tipoFormulario: 'quiz', desbloquea, respuestas };
+}
+
 function ses(id: string, numeroSesion: number, tipo: SesionFlujo['tipo'], fechaProgramada: Date, plantillaIds: string[] = []): SesionFlujo {
   return { id, numeroSesion, tipo, fechaProgramada, plantillaIds };
 }
@@ -44,7 +51,7 @@ describe('catálogo REQUISITOS', () => {
       sesion_entendimiento: ['diagnostico_inicial', 'descubrimiento'],
       jornada: ['diagnostico_inicial', 'descubrimiento'],
       siguiente_sesion: ['feedback'],
-      plantillas_grupo: ['quiz'],
+      quizzes_reto: ['quiz'],
       certificado: ['diagnostico_final', 'satisfaccion'],
     });
     expect(Object.keys(REQUISITOS)).not.toContain('material_post_reto');
@@ -52,6 +59,13 @@ describe('catálogo REQUISITOS', () => {
 
   it('tipos bloqueantes: los que gatean algo hoy (no reto_ia, ni los del certificado)', () => {
     expect([...TIPOS_BLOQUEANTES].sort()).toEqual(['descubrimiento', 'diagnostico_inicial', 'feedback', 'quiz']);
+  });
+
+  it('un quiz solo es bloqueante si está vinculado a un recurso', () => {
+    expect(esBloqueante({ tipoFormulario: 'quiz', desbloquea: 'bitacora' })).toBe(true);
+    expect(esBloqueante({ tipoFormulario: 'quiz', desbloquea: null })).toBe(false);
+    expect(esBloqueante({ tipoFormulario: 'descubrimiento' })).toBe(true);
+    expect(esBloqueante({ tipoFormulario: 'reto_ia' })).toBe(false);
   });
 });
 
@@ -206,21 +220,60 @@ describe('sesiones — entendimiento y cadena de entrenamiento', () => {
   });
 });
 
-describe('recurso plantillas_grupo — TODOS los quizzes aprobados por el actor (decisión 5)', () => {
-  it('bloqueado mientras falte algún quiz (un intento fallido queda en draft)', () => {
-    const f = flujo([pl('q1', 'quiz', [enviada()]), pl('q2', 'quiz', [borrador()])]);
-    expect(faltanRecurso(f, 'plantillas_grupo', {}, NOW)).toEqual([
-      { plantillaId: 'q2', tipoFormulario: 'quiz', sesionId: null },
+describe('recursos bitacora / plantilla_proyecto — cada uno exige SUS quizzes (decisión 5, ajustada)', () => {
+  it('aprobado el quiz de la bitácora: la bitácora se abre y la plantilla sigue bloqueada', () => {
+    const f = flujo([quiz('qb', 'bitacora', [enviada()]), quiz('qp', 'plantilla_proyecto', [borrador()])]);
+    expect(faltanRecurso(f, 'bitacora', {}, NOW)).toEqual([]);
+    expect(faltanRecurso(f, 'plantilla_proyecto', {}, NOW)).toEqual([
+      { plantillaId: 'qp', tipoFormulario: 'quiz', sesionId: null },
     ]);
   });
 
-  it('permitido con todos los quizzes aprobados', () => {
-    const f = flujo([pl('q1', 'quiz', [enviada()]), pl('q2', 'quiz', [enviada()])]);
-    expect(faltanRecurso(f, 'plantillas_grupo', {}, NOW)).toEqual([]);
+  it('un intento fallido (draft) no cuenta como aprobado', () => {
+    const f = flujo([quiz('qb', 'bitacora', [borrador()])]);
+    expect(ids(faltanRecurso(f, 'bitacora', {}, NOW))).toEqual(['qb']);
+  });
+
+  it('varios quizzes del mismo recurso: hacen falta todos', () => {
+    const f = flujo([quiz('qb1', 'bitacora', [enviada()]), quiz('qb2', 'bitacora')]);
+    expect(ids(faltanRecurso(f, 'bitacora', {}, NOW))).toEqual(['qb2']);
+  });
+
+  it('un quiz sin vínculo no bloquea nada', () => {
+    const f = flujo([quiz('q', null)]);
+    expect(faltanRecurso(f, 'bitacora', {}, NOW)).toEqual([]);
+    expect(faltanRecurso(f, 'plantilla_proyecto', {}, NOW)).toEqual([]);
   });
 
   it('sin quizzes en el programa → no bloquea', () => {
-    expect(faltanRecurso(flujo([pl('ini', 'diagnostico_inicial')]), 'plantillas_grupo', {}, NOW)).toEqual([]);
+    expect(faltanRecurso(flujo([pl('ini', 'diagnostico_inicial')]), 'bitacora', {}, NOW)).toEqual([]);
+  });
+});
+
+describe('sesionQueAbre — un formulario de una respuesta ligado a sesiones se abre al empezar la primera', () => {
+  const s7 = { id: 's7', fechaProgramada: en(7) };
+  const s5 = { id: 's5', fechaProgramada: hace(1) };
+
+  it('encuestas de cierre ligadas a una sesión futura: esperan a esa sesión', () => {
+    expect(sesionQueAbre('satisfaccion', [s7], NOW)).toBe(s7);
+    expect(sesionQueAbre('diagnostico_final', [s7], NOW)).toBe(s7);
+  });
+
+  it('ya empezó alguna de sus sesiones → se responde', () => {
+    expect(sesionQueAbre('satisfaccion', [s7, s5], NOW)).toBeNull();
+  });
+
+  it('sin sesiones ligadas → no espera', () => {
+    expect(sesionQueAbre('satisfaccion', [], NOW)).toBeNull();
+  });
+
+  it('ingreso y descubrimiento desbloquean la sesión: nunca esperan a que empiece', () => {
+    expect(sesionQueAbre('diagnostico_inicial', [s7], NOW)).toBeNull();
+    expect(sesionQueAbre('descubrimiento', [s7], NOW)).toBeNull();
+  });
+
+  it('la jornada (recurrente) se resuelve por sesión, no aquí', () => {
+    expect(sesionQueAbre('feedback', [s7], NOW)).toBeNull();
   });
 });
 
@@ -252,11 +305,12 @@ describe('elegibleCertificado (HU-07, sin endpoint)', () => {
 describe('bloqueosPrograma — lo que devuelve GET estudiante/programas/:id/pendientes', () => {
   it('lista cada recurso bloqueado con lo que falta; nada si todo está al día', () => {
     const f = flujo(
-      [pl('ini', 'diagnostico_inicial'), pl('desc', 'descubrimiento'), pl('jor', 'feedback'), pl('q1', 'quiz')],
+      [pl('ini', 'diagnostico_inicial'), pl('desc', 'descubrimiento'), pl('jor', 'feedback'), quiz('q1', 'bitacora'), quiz('q2', 'plantilla_proyecto')],
       [ses('s1', 1, 'entrenamiento', hace(2), ['jor'])],
     );
     const b = bloqueosPrograma(f, NOW);
-    expect(b.map((x) => x.recurso)).toEqual(['formularios', 'jornada', 'plantillas_grupo', 'sesion']);
+    expect(b.map((x) => x.recurso)).toEqual(['formularios', 'jornada', 'bitacora', 'plantilla_proyecto', 'sesion']);
+    expect(ids(b.find((x) => x.recurso === 'bitacora')!.faltan)).toEqual(['q1']);
     expect(b.find((x) => x.recurso === 'sesion')).toMatchObject({ sesionId: 's1' });
 
     const listo = flujo(
@@ -264,7 +318,7 @@ describe('bloqueosPrograma — lo que devuelve GET estudiante/programas/:id/pend
         pl('ini', 'diagnostico_inicial', [enviada()]),
         pl('desc', 'descubrimiento', [enviada()]),
         pl('jor', 'feedback', [enviada('s1')]),
-        pl('q1', 'quiz', [enviada()]),
+        quiz('q1', 'bitacora', [enviada()]),
       ],
       [ses('s1', 1, 'entrenamiento', hace(2), ['jor'])],
     );

@@ -22,12 +22,14 @@ import { AppError } from '../../../shared/errors/AppError';
 import { validarUrlHttp } from '../../../shared/utils/url-externa';
 import { validarConfigCampo } from '../application/form-config';
 import { SnapshotFormulariosService } from '../application/snapshot-formularios.service';
+import { esRecursoQuiz, type RecursoQuiz } from '../../../shared/catalogos/flujo-formularios';
 
 interface CreatePlantillaDto {
   tipoFormulario: TipoFormulario;
   nombre: string;
   descripcion?: string | null;
   videoUrl?: string | null; // HU-09
+  desbloquea?: string | null; // HU-25 §D: solo quizzes
 }
 
 interface UpdatePlantillaDto {
@@ -35,6 +37,20 @@ interface UpdatePlantillaDto {
   descripcion?: string | null;
   activa?: boolean;
   videoUrl?: string | null; // HU-09: '' o null lo quita
+  desbloquea?: string | null; // HU-25 §D: solo quizzes; null lo desvincula
+}
+
+/**
+ * HU-25 §D: valida el recurso que desbloquea un quiz. `undefined` = no se toca; '' / null =
+ * sin vínculo. Solo un quiz puede desbloquear algo, y solo bitácora o plantilla del proyecto.
+ */
+function validarDesbloquea(valor: unknown, tipo: TipoFormulario): RecursoQuiz | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === null || valor === '') return null;
+  if (tipo !== 'quiz' || !esRecursoQuiz(valor)) {
+    throw new AppError('VALIDATION_ERROR', { message: 'desbloquea solo aplica a quizzes: bitacora | plantilla_proyecto' });
+  }
+  return valor;
 }
 
 interface CampoDto {
@@ -61,6 +77,7 @@ const PLANTILLA_SELECT = {
   version: true,
   activa: true,
   videoUrl: true,
+  desbloquea: true,
   snapshotDeId: true,
   creadoPorId: true,
   createdAt: true,
@@ -127,6 +144,7 @@ export class AdminFormulariosController {
         nombre: body.nombre.trim(),
         descripcion: body.descripcion ?? null,
         videoUrl: validarUrlHttp(body.videoUrl, 'videoUrl'), // HU-09
+        desbloquea: validarDesbloquea(body.desbloquea, body.tipoFormulario) ?? null, // HU-25 §D
         creadoPorId: actor.sub,
       },
       select: PLANTILLA_SELECT,
@@ -155,6 +173,7 @@ export class AdminFormulariosController {
           nombre: original.nombre,
           descripcion: original.descripcion,
           videoUrl: original.videoUrl, // HU-09
+          desbloquea: original.desbloquea, // HU-25 §D
           version: original.version + 1,
           activa: true,
           // HU-25: en una GLOBAL, `snapshotDeId` apunta a la versión anterior (linaje), para que
@@ -197,12 +216,14 @@ export class AdminFormulariosController {
 
     // HU-09: valida antes de cualquier otra cosa (URL_INVALIDA si no es http(s); vacío → null).
     const videoUrl = body.videoUrl !== undefined ? validarUrlHttp(body.videoUrl, 'videoUrl') : undefined;
+    const desbloquea = validarDesbloquea(body.desbloquea, existing.tipoFormulario);
 
     // RF-23/RF-47: con respuestas la plantilla es inmutable; solo se permite
     // activar/desactivar (retirar una versión no toca lo ya respondido).
     // EXCEPCIÓN HU-09: `videoUrl` NO cuenta como contenido. Es una ayuda para responder, no
     // parte de lo que se contestó: cambiarlo no altera ni invalida las respuestas ya dadas, y
     // el admin necesita poder corregir un enlace roto aunque ya haya respuestas.
+    // Igual `desbloquea` (HU-25 §D): decide qué recurso abre el quiz, no qué se respondió.
     const tocaContenido = body.nombre !== undefined || body.descripcion !== undefined;
     if (tocaContenido && existing._count.respuestas > 0) {
       throw new AppError('PLANTILLA_INMUTABLE');
@@ -213,6 +234,7 @@ export class AdminFormulariosController {
     if (body.descripcion !== undefined) data.descripcion = body.descripcion ?? null;
     if (body.activa !== undefined) data.activa = body.activa;
     if (videoUrl !== undefined) data.videoUrl = videoUrl;
+    if (desbloquea !== undefined) data.desbloquea = desbloquea;
     return this.prisma.plantillaFormulario.update({ where: { id }, data, select: PLANTILLA_SELECT });
   }
 

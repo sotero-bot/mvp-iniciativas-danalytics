@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { StatusBadge } from '../../components/ui';
+import { faltanteTo } from './pendientes';
+import type { FormularioFaltante, QuizzesPendientesReto } from './pendientes';
 
 export interface RecursoEstado {
   iniciada: boolean;
@@ -27,7 +29,17 @@ export interface MiGrupo {
 
 // Los tres recursos del reto (bitácora / plantilla / presentación) con su estado y
 // enlace. Compartido por SesionesPage (GrupoCard) y GrupoPage (HU-11).
-export function GrupoRecursosEstado({ grupo: g, from }: { grupo: MiGrupo; from: string }) {
+export function GrupoRecursosEstado({
+  grupo: g,
+  from,
+  quizzes,
+}: {
+  grupo: MiGrupo;
+  from: string;
+  // HU-25 §D (decisión 5): quizzes que le faltan a ESTE integrante para cada recurso. Sin aprobar
+  // los suyos, la bitácora / plantilla del proyecto no se abre (el servidor responde 403).
+  quizzes?: QuizzesPendientesReto;
+}) {
   const { t } = useTranslation(['formularios']);
   const fromQ = `?from=${encodeURIComponent(from)}`;
 
@@ -43,6 +55,15 @@ export function GrupoRecursosEstado({ grupo: g, from }: { grupo: MiGrupo; from: 
 
   // O-01: el gate de la bitácora bloquea toda la sección del reto.
   const bloqueada = !g.recursos.bitacora.habilitada;
+  // Acción del recurso: "Abrir", o — si le falta su quiz — candado con enlace al quiz.
+  const abrir = (to: string, faltan: FormularioFaltante[] = []) =>
+    faltan.length > 0 ? (
+      <Link to={faltanteTo(faltan[0], from)} style={{ fontSize: '0.85rem' }}>
+        🔒 {t('formularios:grupo.requiere_quiz')}
+      </Link>
+    ) : (
+      <Link className="btn" to={to}>{t('formularios:grupo.abrir')}</Link>
+    );
 
   return (
     <>
@@ -64,12 +85,12 @@ export function GrupoRecursosEstado({ grupo: g, from }: { grupo: MiGrupo; from: 
       >
         <RecursoTile icon="📓" titulo={t('formularios:tipos.bitacora')} bloqueada={bloqueada}>
           {recursoBadge(g.recursos.bitacora)}
-          <Link className="btn" to={`/estudiante/grupos/${g.id}/bitacora${fromQ}`}>{t('formularios:grupo.abrir')}</Link>
+          {abrir(`/estudiante/grupos/${g.id}/bitacora${fromQ}`, quizzes?.bitacora)}
         </RecursoTile>
 
         <RecursoTile icon="📐" titulo={t('formularios:tipos.plantilla_proyecto')} bloqueada={bloqueada}>
           {recursoBadge(g.recursos.plantillaProyecto)}
-          <Link className="btn" to={`/estudiante/grupos/${g.id}/plantilla-proyecto${fromQ}`}>{t('formularios:grupo.abrir')}</Link>
+          {abrir(`/estudiante/grupos/${g.id}/plantilla-proyecto${fromQ}`, quizzes?.plantilla_proyecto)}
         </RecursoTile>
 
         <RecursoTile icon="🎤" titulo={t('formularios:presentacion.title')} bloqueada={bloqueada}>

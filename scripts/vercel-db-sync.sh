@@ -99,3 +99,10 @@ npm run migrate:indices-bd || exit 1
 # crea seed:formularios-flujo (dentro de db:sync).
 echo "[db-sync] → migración de datos: encuesta de inicio y formularios obligatorios por programa"
 npm run migrate:encuesta-inicio || exit 1
+
+# HU-25 §D: vincula cada quiz del reto al recurso que desbloquea (bitácora / plantilla del
+# proyecto) en globales y copias por programa que aún no lo tengan. Va DESPUÉS de copiar los
+# obligatorios, para alcanzar también las copias recién creadas. En CADA deploy (no depende de
+# should_sync): idempotente y nunca pisa un vínculo elegido por el admin.
+echo "[db-sync] → migración de datos: quiz → recurso que desbloquea"
+npm run migrate:quizzes-reto || exit 1

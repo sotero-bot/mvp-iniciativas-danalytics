@@ -69,7 +69,7 @@ describe('ActorScopeService.assertRequisitosCumplidos', () => {
     const prisma = prismaCon(sinIngreso);
     const svc = new ActorScopeService();
     await expect(svc.assertRequisitosCumplidos(prisma as any, FACILITADOR, 'p1', 'material_sesion', { sesionId: 's1' })).resolves.toBeUndefined();
-    await expect(svc.assertRequisitosCumplidos(prisma as any, ADMIN, 'p1', 'plantillas_grupo')).resolves.toBeUndefined();
+    await expect(svc.assertRequisitosCumplidos(prisma as any, ADMIN, 'p1', 'bitacora')).resolves.toBeUndefined();
     expect(prisma.plantillaFormulario.findMany).not.toHaveBeenCalled();
   });
 });

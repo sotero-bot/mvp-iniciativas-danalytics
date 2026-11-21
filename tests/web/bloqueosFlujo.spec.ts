@@ -10,13 +10,14 @@ import {
   faltanteTo,
   gateFormulariosActivo,
   ordenarPendientes,
+  quizzesPendientesReto,
   tieneBloqueos,
 } from '../../apps/web/src/features/estudiante/pendientes';
 import type { Bloqueo, Pendiente } from '../../apps/web/src/features/estudiante/pendientes';
 
 const BLOQUEOS: Bloqueo[] = [
   { recurso: 'formularios', faltan: [{ plantillaId: 'ini', tipoFormulario: 'diagnostico_inicial', sesionId: null }] },
-  { recurso: 'plantillas_grupo', faltan: [{ plantillaId: 'q1', tipoFormulario: 'quiz', sesionId: null }] },
+  { recurso: 'bitacora', faltan: [{ plantillaId: 'q1', tipoFormulario: 'quiz', sesionId: null }] },
   { recurso: 'sesion', sesionId: 's2', faltan: [{ plantillaId: 'jor', tipoFormulario: 'feedback', sesionId: 's1' }] },
 ];
 
@@ -40,10 +41,20 @@ describe('tieneBloqueos (inicio del estudiante, GET estudiante/resumen → progr
 
 describe('bloqueoDe', () => {
   it('devuelve el bloqueo del recurso (y de la sesión si se indica) o null', () => {
-    expect(bloqueoDe(BLOQUEOS, 'plantillas_grupo')?.faltan[0].plantillaId).toBe('q1');
+    expect(bloqueoDe(BLOQUEOS, 'bitacora')?.faltan[0].plantillaId).toBe('q1');
     expect(bloqueoDe(BLOQUEOS, 'sesion', 's2')?.faltan[0].sesionId).toBe('s1');
     expect(bloqueoDe(BLOQUEOS, 'sesion', 's9')).toBeNull();
     expect(bloqueoDe(undefined, 'formularios')).toBeNull();
+  });
+});
+
+describe('quizzesPendientesReto', () => {
+  it('separa los quizzes que faltan por recurso: uno aprobado no bloquea el otro', () => {
+    expect(quizzesPendientesReto(BLOQUEOS)).toEqual({
+      bitacora: [{ plantillaId: 'q1', tipoFormulario: 'quiz', sesionId: null }],
+      plantilla_proyecto: [],
+    });
+    expect(quizzesPendientesReto(undefined)).toEqual({ bitacora: [], plantilla_proyecto: [] });
   });
 });
 

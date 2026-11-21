@@ -692,6 +692,9 @@ model PlantillaFormulario {
   version        Int                   @default(1) // RF-23: template activo con respuestas no se edita, se versiona
   activa         Boolean               @default(true)
   videoUrl       String? // HU-09: video guía (YouTube u otro enlace) mostrado arriba del formulario; editable aun con respuestas
+  // HU-25 §D: solo en quizzes — recurso grupal que el quiz desbloquea (bitacora | plantilla_proyecto).
+  // null = el quiz no bloquea nada. Viaja con la copia por programa; editable aun con respuestas.
+  desbloquea     TipoFormulario?
   snapshotDeId   String? // RF-49: global de origen del snapshot (comparar updatedAt del global vs createdAt del snapshot)
   creadoPorId    String?
   createdAt      DateTime              @default(now())

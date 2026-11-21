@@ -13,8 +13,8 @@ import { GrupoIntegrantes } from './GrupoIntegrantes';
 import { GrupoRecursosEstado } from './GrupoRecursosEstado';
 import type { MiGrupo } from './GrupoRecursosEstado';
 import type { TipoSesion } from '../admin/programas.types';
-import { bloqueoDe, faltanteEfectivo, faltanteTo, gateFormulariosActivo } from './pendientes';
-import type { Bloqueo, FormularioFaltante, PendientesAgrupados } from './pendientes';
+import { bloqueoDe, faltanteEfectivo, faltanteTo, gateFormulariosActivo, quizzesPendientesReto } from './pendientes';
+import type { Bloqueo, FormularioFaltante, PendientesAgrupados, QuizzesPendientesReto } from './pendientes';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -79,6 +79,9 @@ interface FormularioDisponible {
   enviadoEn: string | null;
   // HU-25 §C: la jornada se responde una vez POR SESIÓN (`?sesionId=`).
   recurrente: boolean;
+  // De UNA respuesta ligado a sesiones que aún no empiezan (p. ej. encuestas de cierre): fecha en
+  // que se abre (la de la primera sesión ligada). null = ya se puede responder.
+  disponibleDesde: string | null;
   // HU-13: sesiones del programa a las que está ligado (N:M). `estado` es el de esa sesión en un
   // formulario recurrente y el del formulario en el resto; `iniciada`: ya se puede responder.
   sesiones: { id: string; numeroSesion: number; titulo: string; fechaProgramada: string; iniciada: boolean; estado: EstadoFormulario }[];
@@ -150,7 +153,7 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
   // Nombre de un formulario del programa (para decir qué falta) y número de una sesión.
   const nombreFormulario = (id: string) => formularios.find((f) => f.id === id)?.nombre ?? '—';
   const numeroSesion = (id: string | null) => sesiones.find((x) => x.id === id)?.numeroSesion ?? null;
-  const quizzesPendientes = bloqueoDe(bloqueos, 'plantillas_grupo')?.faltan ?? [];
+  const quizzesReto = quizzesPendientesReto(bloqueos);
   // HU-25 §D: lo que falta para responder la jornada (descubrimiento); null si no está bloqueada.
   const bloqueoJornada = bloqueoDe(bloqueos, 'jornada');
 
@@ -361,8 +364,7 @@ export function EstudianteSesionesPage({ userId }: { userId: string }) {
                         grupo={g}
                         from={from}
                         userId={userId}
-                        quizzesPendientes={quizzesPendientes}
-                        nombreFormulario={nombreFormulario}
+                        quizzes={quizzesReto}
                       />
                     ))}
                   </div>
@@ -494,14 +496,12 @@ function GrupoCard({
   grupo: g,
   from,
   userId,
-  quizzesPendientes,
-  nombreFormulario,
+  quizzes,
 }: {
   grupo: MiGrupo;
   from: string;
   userId: string;
-  quizzesPendientes: FormularioFaltante[];
-  nombreFormulario: (id: string) => string;
+  quizzes: QuizzesPendientesReto;
 }) {
   const { t } = useTranslation(['formularios', 'estudiante']);
 
@@ -529,22 +529,8 @@ function GrupoCard({
         <GrupoIntegrantes miembros={g.miembros} userId={userId} />
       </div>
 
-      {/* HU-25 §D (decisión 5): sin TODOS sus quizzes aprobados, ESTE integrante no abre la bitácora
-          ni la plantilla del proyecto (el servidor responde 403). */}
-      {quizzesPendientes.length > 0 && !g.finalizado && (
-        <div style={{ marginBottom: 'var(--space-4)' }}>
-          <Alert variant="warning" icon="🔒">
-            <div>{t('estudiante:programa.quizzes_pendientes')}</div>
-            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginTop: 'var(--space-2)' }}>
-              {quizzesPendientes.map((q) => (
-                <Link key={q.plantillaId} to={faltanteTo(q, from)}>{nombreFormulario(q.plantillaId)}</Link>
-              ))}
-            </div>
-          </Alert>
-        </div>
-      )}
-
-      <GrupoRecursosEstado grupo={g} from={from} />
+      {/* HU-25 §D (decisión 5): cada recurso muestra el candado y el enlace a SU quiz pendiente. */}
+      <GrupoRecursosEstado grupo={g} from={from} quizzes={quizzes} />
     </div>
   );
 }
@@ -567,13 +553,20 @@ function FormularioCard({ formulario: f, from }: { formulario: FormularioDisponi
         <StatusBadge variant={ESTADO_VARIANT[f.estado] ?? 'neutral'}>
           {t(`formularios:estudiante.estado.${f.estado}`)}
         </StatusBadge>
-        <Link className="btn" to={`/estudiante/formularios/${f.id}?from=${encodeURIComponent(from)}`}>
-          {f.estado === 'pendiente'
-            ? t('formularios:estudiante.responder')
-            : f.estado === 'en_progreso'
-              ? t('formularios:estudiante.continuar')
-              : t('formularios:estudiante.ver_estado')}
-        </Link>
+        {f.disponibleDesde ? (
+          // Ligado a una sesión que aún no empieza: todavía no se responde.
+          <span style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+            🔒 {t('estudiante:sesiones.formulario_al_iniciar')}
+          </span>
+        ) : (
+          <Link className="btn" to={`/estudiante/formularios/${f.id}?from=${encodeURIComponent(from)}`}>
+            {f.estado === 'pendiente'
+              ? t('formularios:estudiante.responder')
+              : f.estado === 'en_progreso'
+                ? t('formularios:estudiante.continuar')
+                : t('formularios:estudiante.ver_estado')}
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -684,7 +677,8 @@ function SesionCard({
               // solo se responde desde que la sesión empieza.
               const deSesion = f.sesiones.find((x) => x.id === s.id);
               const estado = f.recurrente ? deSesion?.estado ?? 'pendiente' : f.estado;
-              const habilitado = !f.recurrente || !!deSesion?.iniciada;
+              // El resto, si está ligado a sesiones, se abre cuando empieza la primera (`disponibleDesde`).
+              const habilitado = f.recurrente ? !!deSesion?.iniciada : !f.disponibleDesde;
               const query = f.recurrente ? `sesionId=${encodeURIComponent(s.id)}&` : '';
               return (
                 <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>

@@ -48,6 +48,7 @@ import { PrismaClient, Prisma, TipoCampo, TipoFormulario } from '@prisma/client'
 import { randomUUID } from 'crypto';
 
 import { esTipoMultiple } from '../apps/api/src/modules/formularios/application/copiar-plantilla';
+import { QUIZZES_RETO, vincularQuizzesReto } from './lib/quizzes-reto';
 
 export interface CampoFlujoSeed {
   tipoCampo: TipoCampo;
@@ -62,6 +63,8 @@ export interface PlantillaFlujoSeed {
   tipoFormulario: TipoFormulario;
   nombre: string;
   descripcion: string;
+  /** Solo quizzes (HU-25 §D): recurso grupal que el quiz desbloquea. */
+  desbloquea?: 'bitacora' | 'plantilla_proyecto';
   campos: CampoFlujoSeed[];
 }
 
@@ -217,7 +220,8 @@ export const JORNADA: PlantillaFlujoSeed = {
 
 export const QUIZ_BITACORA: PlantillaFlujoSeed = {
   tipoFormulario: 'quiz',
-  nombre: 'Quiz comprensión diligenciamiento de la Bitácora',
+  nombre: QUIZZES_RETO.bitacora.nombre,
+  desbloquea: QUIZZES_RETO.bitacora.desbloquea,
   descripcion: 'Esta es una breve evaluación sobre el diligenciamiento de la bitácora.',
   campos: [
     preguntaQuiz(
@@ -264,7 +268,8 @@ export const QUIZ_BITACORA: PlantillaFlujoSeed = {
 
 export const QUIZ_PLANTILLA_PROYECTO: PlantillaFlujoSeed = {
   tipoFormulario: 'quiz',
-  nombre: 'Quiz de comprensión de la plantilla para diligenciar caso de uso de AI',
+  nombre: QUIZZES_RETO.plantillaProyecto.nombre,
+  desbloquea: QUIZZES_RETO.plantillaProyecto.desbloquea,
   descripcion: 'Esta es una breve evaluación sobre el diligenciamiento de la plantilla del proyecto.',
   campos: [
     preguntaQuiz(
@@ -943,6 +948,7 @@ export async function sembrarPlantilla(db: Db, seed: PlantillaFlujoSeed): Promis
         tipoFormulario: seed.tipoFormulario,
         nombre: seed.nombre,
         descripcion: seed.descripcion,
+        desbloquea: seed.desbloquea ?? null,
         activa: true,
       },
     });
@@ -977,6 +983,8 @@ async function main() {
   try {
     console.log('🌱  Seed: plantillas globales del flujo de formularios (HU-25)');
     for (const seed of PLANTILLAS_FLUJO) await sembrarPlantilla(prisma, seed);
+    // HU-25 §D: el deploy lo repite siempre (migrate:quizzes-reto); aquí para la corrida manual.
+    await vincularQuizzesReto(prisma, msg => console.log(`🔗  ${msg}`));
     console.log('    Revísalas en /admin/formularios. Se copian a cada programa con asegurarPlantillasObligatorias.');
   } finally {
     await prisma.$disconnect();

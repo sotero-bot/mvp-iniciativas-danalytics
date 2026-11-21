@@ -7,6 +7,8 @@ import { toast } from '../../components/toast-store';
 import { GrupoIntegrantes } from './GrupoIntegrantes';
 import { GrupoRecursosEstado } from './GrupoRecursosEstado';
 import type { MiGrupo } from './GrupoRecursosEstado';
+import { quizzesPendientesReto } from './pendientes';
+import type { PendientesAgrupados, QuizzesPendientesReto } from './pendientes';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -16,13 +18,21 @@ export function EstudianteGrupoPage({ userId }: { userId: string }) {
   const { t } = useTranslation(['estudiante', 'common', 'admin']);
   const [grupos, setGrupos] = useState<MiGrupo[]>([]);
   const [loading, setLoading] = useState(true);
+  // HU-25 §D: quizzes que le faltan a ESTE integrante para abrir bitácora y plantilla (según el servidor).
+  const [quizzes, setQuizzes] = useState<QuizzesPendientesReto | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    fetchWithErrorMapping(`${API_URL}/grupos/mios`)
-      .then((r) => r.json())
-      .then((grps: MiGrupo[]) => { if (!cancelled) setGrupos(grps); })
+    Promise.all([
+      fetchWithErrorMapping(`${API_URL}/grupos/mios`).then((r) => r.json()),
+      fetchWithErrorMapping(`${API_URL}/estudiante/programas/${programaId}/pendientes`).then((r) => r.json()),
+    ])
+      .then(([grps, pend]: [MiGrupo[], PendientesAgrupados]) => {
+        if (cancelled) return;
+        setGrupos(grps);
+        setQuizzes(quizzesPendientesReto(pend.bloqueos));
+      })
       .catch((err) => { if (!cancelled) toast.error(translateError(err)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -67,7 +77,7 @@ export function EstudianteGrupoPage({ userId }: { userId: string }) {
               <span className="section-card-title">{t('estudiante:grupo.reto_title')}</span>
             </div>
             <div className="section-card-body">
-              <GrupoRecursosEstado grupo={grupo} from={from} />
+              <GrupoRecursosEstado grupo={grupo} from={from} quizzes={quizzes} />
             </div>
           </div>
         </div>
