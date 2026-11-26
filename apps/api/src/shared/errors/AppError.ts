@@ -97,7 +97,10 @@ export type AppErrorCode =
   // HU-25 — flujo de formularios
   | 'SESION_REQUERIDA'
   | 'FORMULARIO_REQUERIDO_PENDIENTE'
-  | 'JORNADA_SOLO_ENTRENAMIENTO';
+  | 'JORNADA_SOLO_ENTRENAMIENTO'
+  // Entorno de pruebas: reset de datos (solo APP_ENV=development|test)
+  | 'ENTORNO_NO_PERMITIDO'
+  | 'CONFIRMACION_INVALIDA';
 
 const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   UNKNOWN: 500,
@@ -198,6 +201,8 @@ const DEFAULT_STATUS: Record<AppErrorCode, number> = {
   SESION_REQUERIDA: 400,
   FORMULARIO_REQUERIDO_PENDIENTE: 403,
   JORNADA_SOLO_ENTRENAMIENTO: 400,
+  ENTORNO_NO_PERMITIDO: 403,
+  CONFIRMACION_INVALIDA: 400,
 };
 
 export interface AppErrorOptions {

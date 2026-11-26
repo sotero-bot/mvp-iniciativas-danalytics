@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { withAuth } from '../../shared/api/fetchWithErrorMapping';
 import { Breadcrumb, PageHeader, Loading, StatCard, StatusBadge } from '../../components/ui';
 import { SidebarIcon } from '../../components/SidebarIcon';
+import { EntornoPruebasPanel } from './EntornoPruebasPanel';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -291,6 +292,9 @@ export function DashboardPage() {
               </div>
             </div>
           </div>
+
+          {/* Entorno de pruebas: solo si el servidor lo permite (APP_ENV=development|test). */}
+          <EntornoPruebasPanel />
         </div>
       )}
     </div>

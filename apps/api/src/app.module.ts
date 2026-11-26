@@ -46,6 +46,7 @@ import { PortalProgramasController } from './modules/portal/interfaces/portal-pr
 import { PortalAreasController } from './modules/portal/interfaces/portal-areas.controller';
 import { PortalUsuariosClienteController } from './modules/portal/interfaces/portal-usuarios-cliente.controller';
 import { AdminRegistroAccesoController } from './modules/auditoria/interfaces/admin-registro-acceso.controller';
+import { EntornoPruebasController } from './modules/entorno-pruebas/interfaces/entorno-pruebas.controller';
 import { RegistroAccesoInterceptor } from './modules/auditoria/registro-acceso.interceptor';
 import { UsuarioClienteService } from './modules/portal/application/usuario-cliente.service';
 import { SnapshotFormulariosService } from './modules/formularios/application/snapshot-formularios.service';
@@ -120,6 +121,7 @@ import { ObtenerPasosActividadUseCase } from './modules/methodology/application/
     PortalAreasController,
     PortalUsuariosClienteController,
     AdminRegistroAccesoController,
+    EntornoPruebasController,
   ],
   providers: [
     PrismaService,

@@ -96,5 +96,7 @@
   "FOTO_DEMASIADO_GRANDE": "La foto supera los 2 MB.",
   "SESION_REQUERIDA": "Este formulario se responde por sesión: ábrelo desde una sesión que ya haya empezado.",
   "FORMULARIO_REQUERIDO_PENDIENTE": "Antes de continuar debes completar un formulario pendiente.",
-  "JORNADA_SOLO_ENTRENAMIENTO": "La evaluación de la jornada solo se puede ligar a sesiones de entrenamiento. Desliga la jornada antes de cambiar el tipo de sesión."
+  "JORNADA_SOLO_ENTRENAMIENTO": "La evaluación de la jornada solo se puede ligar a sesiones de entrenamiento. Desliga la jornada antes de cambiar el tipo de sesión.",
+  "ENTORNO_NO_PERMITIDO": "Esta acción solo está disponible en entornos de desarrollo o de pruebas.",
+  "CONFIRMACION_INVALIDA": "La palabra de confirmación no coincide. Escríbela exactamente como se indica."
 }
