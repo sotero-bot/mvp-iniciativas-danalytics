@@ -4,6 +4,7 @@ import { JwtAuthGuard, RolesGuard, Roles } from '../../auth/guards';
 import { randomUUID } from 'crypto';
 import { S3Service } from '../../storage/S3Service';
 import { AppError } from '../../../shared/errors/AppError';
+import { borrarArchivoMetodologiaSiHuerfano } from '../infrastructure/borrarArchivoMetodologiaSiHuerfano';
 import { TranslationService } from '../../translation/translation.service';
 import { TRANSLATABLE_LOCALES, PASO_TRANS_FIELDS, PREGUNTA_TRANS_FIELDS } from '../../../shared/i18n/translatable-locales';
 
@@ -250,11 +251,9 @@ export class AdminPlantillaPasosController {
       where: { id: preguntaId },
       data: { urlPromptTemplate: nuevo },
     });
-    // Si la key anterior era S3 y cambió, borrar el objeto huérfano
-    if (anterior && !anterior.startsWith('/') && anterior !== nuevo) {
-      try { await this.s3.deleteObject(anterior); } catch (err) {
-        console.error(`[AdminPlantillaPasosController] Error eliminando prompt anterior ${anterior}:`, err);
-      }
+    // Archivos de plantilla nunca se borran (los comparten actividades y versiones).
+    if (anterior !== nuevo) {
+      await borrarArchivoMetodologiaSiHuerfano(this.prisma, this.s3, anterior, 'AdminPlantillaPasosController');
     }
     return { urlPromptTemplate: nuevo };
   }
@@ -267,11 +266,7 @@ export class AdminPlantillaPasosController {
     if (!pregunta) throw new AppError('PREGUNTA_NOT_FOUND');
     const key = pregunta.urlPromptTemplate;
     await this.prisma.preguntaPlantilla.update({ where: { id: preguntaId }, data: { urlPromptTemplate: null } });
-    if (key && !key.startsWith('/')) {
-      try { await this.s3.deleteObject(key); } catch (err) {
-        console.error(`[AdminPlantillaPasosController] Error eliminando prompt ${key}:`, err);
-      }
-    }
+    await borrarArchivoMetodologiaSiHuerfano(this.prisma, this.s3, key, 'AdminPlantillaPasosController');
   }
 
   /** Presigned GET URL para descargar/previsualizar el prompt (admin) */

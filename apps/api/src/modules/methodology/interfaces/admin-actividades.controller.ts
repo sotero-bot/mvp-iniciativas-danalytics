@@ -2,6 +2,7 @@ import { Controller, Post, Put, Patch, Delete, Get, Body, Param, Query, HttpCode
 import { randomUUID } from 'crypto';
 import { JwtAuthGuard, RolesGuard, Roles } from '../../auth/guards';
 import { PrismaService } from '../../../prisma.service';
+import { borrarArchivoMetodologiaSiHuerfano } from '../infrastructure/borrarArchivoMetodologiaSiHuerfano';
 import { AgregarPasoActividadUseCase } from '../application/AgregarPasoActividadUseCase';
 import { ObtenerPasosActividadUseCase } from '../application/ObtenerPasosActividadUseCase';
 import { AgregarPasoDto } from './dtos/agregar-paso.dto';
@@ -199,11 +200,7 @@ export class AdminActividadesController {
     if (!paso.ejemploKey) return;
     const key = paso.ejemploKey;
     await this.prisma.pasoActividad.update({ where: { id: pasoId }, data: { ejemploKey: null } });
-    try {
-      await this.s3.deleteObject(key);
-    } catch (err) {
-      console.error(`[AdminActividadesController] Error eliminando objeto S3 ${key}:`, err);
-    }
+    await borrarArchivoMetodologiaSiHuerfano(this.prisma, this.s3, key, 'AdminActividadesController');
   }
 
   // ── Preguntas ────────────────────────────────────────────────────────────────
@@ -335,10 +332,8 @@ export class AdminActividadesController {
       where: { id: preguntaId },
       data: { urlPromptTemplate: nuevo },
     });
-    if (anterior && !anterior.startsWith('/') && anterior !== nuevo) {
-      try { await this.s3.deleteObject(anterior); } catch (err) {
-        console.error(`[AdminActividadesController] Error eliminando prompt anterior ${anterior}:`, err);
-      }
+    if (anterior !== nuevo) {
+      await borrarArchivoMetodologiaSiHuerfano(this.prisma, this.s3, anterior, 'AdminActividadesController');
     }
     return { urlPromptTemplate: nuevo };
   }
@@ -351,11 +346,7 @@ export class AdminActividadesController {
     if (!pregunta) throw new AppError('PREGUNTA_NOT_FOUND');
     const key = pregunta.urlPromptTemplate;
     await this.prisma.preguntaActividad.update({ where: { id: preguntaId }, data: { urlPromptTemplate: null } });
-    if (key && !key.startsWith('/')) {
-      try { await this.s3.deleteObject(key); } catch (err) {
-        console.error(`[AdminActividadesController] Error eliminando prompt ${key}:`, err);
-      }
-    }
+    await borrarArchivoMetodologiaSiHuerfano(this.prisma, this.s3, key, 'AdminActividadesController');
   }
 
   /** Presigned GET URL para descargar/previsualizar el prompt (admin) */
